@@ -13,6 +13,7 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "bern-open-world/**",
+    "bern-city/**",
   ]),
 ]);
 
