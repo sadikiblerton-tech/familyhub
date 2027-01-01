@@ -34,7 +34,7 @@ class App implements Ctx {
 
   async boot() {
     const qs = new URLSearchParams(location.search);
-    this.qKey = qs.get('q') || localStorage.getItem('bern-ow-quality') || 'high'; if (!QUALITY[this.qKey]) this.qKey = 'high';
+    this.qKey = qs.get('q') || (() => { try { return localStorage.getItem('bern-ow-quality'); } catch { return null; } })() || 'high'; if (!QUALITY[this.qKey]) this.qKey = 'high';
     this.q = QUALITY[this.qKey];
     const load = document.createElement('div'); load.id = 'load'; load.innerHTML = '<div class="logo">BERN<b>.</b></div><div class="msg">Lade …</div>'; document.body.appendChild(load);
     const msg = async (t: string) => { load.querySelector('.msg')!.textContent = t; await new Promise(r => setTimeout(r, 30)); };
@@ -142,7 +142,7 @@ class App implements Ctx {
       a.appendChild(hud.button('Speichern', () => { this.game.persist(); hud.toast('Spiel gespeichert.', 'good'); hud.closeModal(); }));
       a.appendChild(hud.button('Fahrzeug / Figur zurücksetzen', () => { hud.closeModal(); this.unstuck(); }));
       const g = sec('Grafikqualität (lädt neu)');
-      for (const k of Object.keys(QUALITY)) opt(g, QUALITY[k].name, k === this.qKey, () => { this.game.persist(); localStorage.setItem('bern-ow-quality', k); location.search = '?q=' + k; });
+      for (const k of Object.keys(QUALITY)) opt(g, QUALITY[k].name, k === this.qKey, () => { this.game.persist(); let ok = false; try { localStorage.setItem('bern-ow-quality', k); ok = true; } catch { /* storage unavailable */ } if (ok && !new URLSearchParams(location.search).get('q')) location.reload(); else location.search = '?q=' + k; });
       const w = sec('Wetter');
       opt(w, 'Automatisch', env.autoWeather, () => { env.autoWeather = true; });
       for (const k of Object.keys(WEATHER_LABEL) as WeatherType[]) opt(w, WEATHER_LABEL[k], !env.autoWeather && env.weather === k, () => { env.autoWeather = false; env.setWeather(k); });
