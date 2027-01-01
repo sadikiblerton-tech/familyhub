@@ -6,6 +6,7 @@ import { Vehicle } from './vehicle';
 
 export interface Input {
   keys: Set<string>; mdx: number; mdy: number; wheel: number;
+  ax: number; ay: number; steer: number;   // analog touch axes: move right / forward, steering
   pressed(code: string): boolean;     // true once per key press
 }
 
@@ -13,6 +14,8 @@ export class Player {
   rig: Rig;
   pos = new THREE.Vector3(); vel = new THREE.Vector3(); heading = 0;
   camYaw = 0; camPitch = 0.22; camDist = 4.4; firstPerson = false;
+  /** Higher, more distant camera used with the photogrammetry city, which looks best from some distance. */
+  far = false;
   onGround = true; crouch = false; swimming = false; walkMode = false;
   vehicle: Vehicle | null = null;
   speed = 0; pose: Pose = 'idle'; stepAcc = 0; stepEvent = false; splash = false;
@@ -26,7 +29,7 @@ export class Player {
     this.pos.set(x, this.geo.surface(x, z, 1e9), z); this.vel.set(0, 0, 0); this.heading = heading; this.camYaw = heading; this.camInit = false; this.swimming = false;
   }
 
-  enter(v: Vehicle) { this.vehicle = v; this.rig.root.visible = false; v.engineOn = true; v.setCockpit(this.firstPerson); this.camDist = 7.2; }
+  enter(v: Vehicle) { this.vehicle = v; this.rig.root.visible = false; v.engineOn = true; v.setCockpit(this.firstPerson); this.camDist = this.far ? 12 : 7.2; if (this.far) this.camPitch = Math.max(this.camPitch, 0.42); }
   exit(): boolean {
     const v = this.vehicle; if (!v) return false;
     if (v.speed > 2.5) return false;
@@ -38,7 +41,7 @@ export class Player {
       const x = v.x + fz * sx + fx * sf, z = v.z - fx * sx + fz * sf;
       if (!this.geo.collide(x, z, 0.35, v.y + 1)) {
         this.pos.set(x, this.geo.surface(x, z, v.y + 1.5), z); this.vehicle = null; this.rig.root.visible = true; v.setCockpit(false);
-        v.throttle = 0; v.brake = 1; v.steerIn = 0; v.engineOn = false; this.heading = v.heading; this.camDist = 4.4; this.vel.set(0, 0, 0);
+        v.throttle = 0; v.brake = 1; v.steerIn = 0; v.engineOn = false; this.heading = v.heading; this.camDist = this.far ? 7 : 4.4; this.vel.set(0, 0, 0);
         return true;
       }
     }
@@ -57,14 +60,14 @@ export class Player {
     if (this.vehicle) { this.pos.set(this.vehicle.x, this.vehicle.y, this.vehicle.z); this.speed = this.vehicle.speed; return; }
 
     const geo = this.geo, k = input.keys;
-    let mf = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0), mr = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
+    let mf = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0) + input.ay, mr = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + input.ax;
     const ml = Math.hypot(mf, mr); if (ml > 1) { mf /= ml; mr /= ml; }
     const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw), rx = -fz, rz = fx;
     let wx = fx * mf + rx * mr, wz = fz * mf + rz * mr;
     if (input.pressed('KeyC') || input.pressed('ControlLeft')) this.crouch = !this.crouch;
     if (input.pressed('CapsLock')) this.walkMode = !this.walkMode;
     const sprint = k.has('ShiftLeft') || k.has('ShiftRight');
-    if (sprint && ml > 0) this.crouch = false;
+    if (sprint && ml > 0) { this.crouch = false; const f = 1 / Math.max(ml, 0.01); if (ml < 1) { wx *= f; wz *= f; } }
     // water
     const wl = geo.water(this.pos.x, this.pos.z), bed = geo.ground(this.pos.x, this.pos.z);
     const wasSwim = this.swimming;

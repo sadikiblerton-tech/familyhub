@@ -14,14 +14,27 @@ import { Crowd } from './peds';
 import { GameAudio } from './audio';
 import { Hud } from './hud';
 import { Game, Ctx } from './game';
+import { TouchControls, isTouchDevice } from './touch';
+import { GoogleBern, getGoogleKey, setGoogleKey } from './gtiles';
+import { Rig } from './rig';
+import { blobMat } from './vehicle';
 
-type Q = { name: string; terrainStep: number; shadowMap: number; peds: number; cars: number; particles: number; lampLights: number; pixelRatio: number; post: boolean; trams: number };
+type Q = { name: string; terrainStep: number; shadowMap: number; peds: number; cars: number; particles: number; lampLights: number; pixelRatio: number; post: boolean; trams: number; tileError: number; cacheMB: number };
+// Four presets. "pixelRatio" is the upper limit; dynamic resolution lowers it when the frame rate drops.
 const QUALITY: Record<string, Q> = {
-  low: { name: 'Niedrig', terrainStep: 2, shadowMap: 0, peds: 14, cars: 8, particles: 1200, lampLights: 0, pixelRatio: 1, post: false, trams: 2 },
-  medium: { name: 'Mittel', terrainStep: 2, shadowMap: 1024, peds: 24, cars: 12, particles: 2500, lampLights: 2, pixelRatio: 1, post: false, trams: 3 },
-  high: { name: 'Hoch', terrainStep: 1, shadowMap: 2048, peds: 38, cars: 16, particles: 4000, lampLights: 4, pixelRatio: 1.5, post: true, trams: 4 },
-  ultra: { name: 'Ultra', terrainStep: 1, shadowMap: 4096, peds: 56, cars: 24, particles: 7000, lampLights: 6, pixelRatio: 2, post: true, trams: 5 },
+  performance: { name: 'Performance', terrainStep: 2, shadowMap: 0, peds: 14, cars: 8, particles: 1200, lampLights: 0, pixelRatio: 1, post: false, trams: 2, tileError: 28, cacheMB: 180 },
+  balanced: { name: 'Balanced', terrainStep: 2, shadowMap: 1024, peds: 24, cars: 12, particles: 2500, lampLights: 2, pixelRatio: 1.5, post: false, trams: 3, tileError: 18, cacheMB: 260 },
+  high: { name: 'High', terrainStep: 1, shadowMap: 2048, peds: 38, cars: 16, particles: 4000, lampLights: 4, pixelRatio: 2, post: true, trams: 4, tileError: 12, cacheMB: 380 },
+  ultra: { name: 'Ultra', terrainStep: 1, shadowMap: 4096, peds: 56, cars: 24, particles: 7000, lampLights: 6, pixelRatio: 3, post: true, trams: 5, tileError: 8, cacheMB: 520 },
 };
+const Q_ALIAS: Record<string, string> = { low: 'performance', medium: 'balanced' };
+/** Picks a preset from what the device reports (memory, cores, touch). The player can override it in the menu. */
+function autoQuality(touch: boolean): string {
+  const mem = (navigator as any).deviceMemory || 4, cores = navigator.hardwareConcurrency || 4;
+  if (!touch) return cores >= 8 ? 'high' : 'balanced';
+  if (mem <= 3 || cores <= 4) return 'performance';
+  return cores >= 6 && mem >= 6 ? 'high' : 'balanced';
+}
 
 class App implements Ctx {
   geo = new Geo(); city!: City; env!: Environment; player!: Player; traffic!: Traffic; crowd!: Crowd; hud!: Hud; game!: Game;
@@ -30,34 +43,45 @@ class App implements Ctx {
   keys = new Set<string>(); private once = new Set<string>(); mdx = 0; mdy = 0; locked = false;
   paused = true; started = false; frames = 0; fps = 60; private last = 0; private route: GNode[] | null = null; private waypoint: { x: number; z: number } | null = null;
   private routeT = 0; private lastHour = -1; private lastQuarter = -1; private sigT = 0; private hudT = 0; private smoke: THREE.Points | null = null; private userWay: { x: number; z: number } | null = null;
-  private input: Input = { keys: this.keys, mdx: 0, mdy: 0, wheel: 0, pressed: (c: string) => { if (this.once.has(c)) { this.once.delete(c); return true; } return false; } };
+  touch: TouchControls | null = null; google: GoogleBern | null = null; private prBase = 1; private prScale = 1; private slowT = 0; private fastT = 0; private dynRes = true;
+  private input: Input = { keys: this.keys, mdx: 0, mdy: 0, wheel: 0, ax: 0, ay: 0, steer: 0, pressed: (c: string) => { if (this.once.has(c)) { this.once.delete(c); return true; } return false; } };
 
   async boot() {
     const qs = new URLSearchParams(location.search);
-    this.qKey = qs.get('q') || (() => { try { return localStorage.getItem('bern-ow-quality'); } catch { return null; } })() || 'high'; if (!QUALITY[this.qKey]) this.qKey = 'high';
-    this.q = QUALITY[this.qKey];
+    const isTouch = isTouchDevice();
+    this.qKey = qs.get('q') || (() => { try { return localStorage.getItem('bern-ow-quality'); } catch { return null; } })() || autoQuality(isTouch);
+    this.qKey = Q_ALIAS[this.qKey] || this.qKey; if (!QUALITY[this.qKey]) this.qKey = autoQuality(isTouch);
+    const gKey = getGoogleKey(), tilesUrl = qs.get('tiles') || '', gmode = !!(gKey || tilesUrl);
+    this.dynRes = qs.get('dr') !== '0';
+    this.q = { ...QUALITY[this.qKey] };
+    if (gmode) { this.q.post = false; this.q.shadowMap = 0; Vehicle.blob = true; Rig.blob = true; Rig.blobMaterial = blobMat(); }
     const load = document.createElement('div'); load.id = 'load'; load.innerHTML = '<div class="logo">BERN<b>.</b></div><div class="msg">Lade …</div>'; document.body.appendChild(load);
     const msg = async (t: string) => { load.querySelector('.msg')!.textContent = t; await new Promise(r => setTimeout(r, 30)); };
     const canvas = document.getElementById('game') as HTMLCanvasElement;
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.q.post, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(devicePixelRatio, this.q.pixelRatio)); r.setSize(innerWidth, innerHeight);
+    this.prBase = Math.min(devicePixelRatio, this.q.pixelRatio); r.setPixelRatio(this.prBase); r.setSize(innerWidth, innerHeight);
     r.toneMapping = THREE.ACESFilmicToneMapping; r.outputColorSpace = THREE.SRGBColorSpace;
     r.shadowMap.enabled = this.q.shadowMap > 0; r.shadowMap.type = THREE.PCFSoftShadowMap;
     await msg('Lade Geodaten (OpenStreetMap, swisstopo) …');
     await this.geo.load(() => {});
     await msg('Erzeuge Materialien …');
     const lib = buildTextures();
-    await msg('Baue Bern: Gelände, Aare, 2 500 Gebäude …');
-    this.city = new City(this.geo, lib, { terrainStep: this.q.terrainStep, shadows: this.q.shadowMap > 0 }); this.city.build(); this.scene.add(this.city.group);
+    await msg(gmode ? 'Bereite Google-3D-Bern vor …' : 'Baue Bern: Gelände, Aare, 2 500 Gebäude …');
+    this.city = new City(this.geo, lib, { terrainStep: this.q.terrainStep, shadows: this.q.shadowMap > 0, light: gmode }); this.city.build(); if (!gmode) this.scene.add(this.city.group);
     await msg('Richte Himmel, Wetter und Verkehr ein …');
     this.env = new Environment(this.scene, r, this.city, lib, { particles: this.q.particles, lampLights: this.q.lampLights, shadowMap: this.q.shadowMap });
     this.player = new Player(this.geo, this.q.shadowMap > 0); this.scene.add(this.player.rig.root);
+    if (gmode) {
+      this.player.far = true; this.player.camDist = 7; this.player.camPitch = 0.42;
+      this.google = new GoogleBern(this.scene, this.camera, r, { key: gKey, url: tilesUrl || undefined, errorTarget: this.q.tileError, cacheMB: this.q.cacheMB, originE: 2600600, originN: 1199500, originAlt: 480 });
+    }
     this.traffic = new Traffic(this.scene, this.geo, this.env, this.q.shadowMap > 0, this.q.cars);
     this.traffic.spawnTrams(this.q.trams);
     this.crowd = new Crowd(this.scene, this.geo, this.city, this.env, this.q.peds, this.q.shadowMap > 0);
     this.hud = new Hud(this.geo, this.city);
     this.game = new Game(this);
     this.crowd.onHit = () => this.game.onPedHit();
+    this.hud.onPromptTap = () => { if (this.touch) { this.once.add('KeyE'); } };
     this.hud.onModal = (open) => { this.paused = open || !this.started; if (open && document.pointerLockElement) document.exitPointerLock(); };
     if (this.q.post) {
       const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { samples: 4, type: THREE.HalfFloatType });
@@ -67,11 +91,16 @@ class App implements Ctx {
       this.composer.addPass(new OutputPass());
     }
     this.bindInput(canvas);
+    if (isTouch) this.touch = new TouchControls({
+      keys: this.keys, press: (c) => { this.once.add(c); this.hotkey(c); this.audio.start(); }, look: (dx, dy) => { this.mdx += dx; this.mdy += dy; },
+      inVehicle: () => !!this.player.vehicle, hidden: () => !this.started || this.paused, mapOpen: () => !!this.hud.bigMap,
+    });
     addEventListener('resize', () => this.resize()); this.resize();
     // attract view over the old town behind the title screen
     const z = this.game.L('zytglogge');
     this.player.teleport(z.x, z.z, 2.2); this.hud.visible(false);
-    this.hud.title((cont) => this.startGame(cont), Game.hasSave(), this.geo.w.meta.attribution);
+    this.hud.title((cont) => this.startGame(cont), Game.hasSave(), this.geo.w.meta.attribution, !!this.touch);
+    this.googlePanel(gKey, !!tilesUrl);
     load.style.opacity = '0'; setTimeout(() => load.remove(), 700);
     r.setAnimationLoop((t) => this.frame(t));
   }
@@ -86,7 +115,7 @@ class App implements Ctx {
     const zt = this.game.L('zytglogge');
     this.player.teleport(px, pz, Math.atan2(zt.x - px, zt.z - pz));
     if (s.active && s.owned.length) this.game.summonOwned(this.game.L('matte'));
-    this.started = true; this.paused = false; this.hud.visible(true);
+    this.started = true; this.paused = false; this.hud.visible(true); document.body.classList.add('playing');
     if (!this.game.has('heimkehr')) this.game.start((this.game as any).missions[0]);
     else this.hud.toast('Willkommen zurück in Bern.');
     this.lockPointer();
@@ -135,7 +164,7 @@ class App implements Ctx {
   private pauseMenu() {
     const hud = this.hud, env = this.env;
     const render = () => hud.sheet(s => {
-      s.innerHTML = `<h1>Pause</h1><p>BERN – OPEN WORLD · ${SEASONS[env.season]}, ${env.weekday} ${env.clockText()}</p>`;
+      s.innerHTML = `<h1>Pause</h1><p>BERN – MOBILE OPEN WORLD · ${SEASONS[env.season]}, ${env.weekday} ${env.clockText()}</p>`;
       const sec = (t: string) => { s.insertAdjacentHTML('beforeend', `<h2>${t}</h2>`); const r = document.createElement('div'); r.className = 'row'; s.appendChild(r); return r; };
       const opt = (row: HTMLElement, label: string, on: boolean, fn: () => void) => row.appendChild(hud.button(label, () => { fn(); this.audio.ui(); render(); }, on ? 'on' : ''));
       const a = sec('Spiel'); a.appendChild(hud.button('Weiterspielen', () => { hud.closeModal(); this.lockPointer(); }, 'pri'));
@@ -151,13 +180,19 @@ class App implements Ctx {
       const sp = sec('Zeitablauf'); for (const [n, v] of [['Echtzeit', 1], ['Normal', 60], ['Schnell', 240]] as [string, number][]) opt(sp, n, env.timeScale === v, () => { env.timeScale = v; });
       const d = sec('Verkehrs- und Passantendichte'); for (const [n, v] of [['Ruhig', 0.5], ['Normal', 1], ['Dicht', 1.6]] as [string, number][]) opt(d, n, this.traffic.density === v, () => { this.traffic.density = v; this.crowd.density = v; });
       const vo = sec('Lautstärke'); for (const [n, v] of [['Aus', 0], ['Leise', 0.35], ['Normal', 0.8], ['Laut', 1.2]] as [string, number][]) opt(vo, n, this.audio.volume === v, () => this.audio.setVolume(v));
-      s.insertAdjacentHTML('beforeend', `<h2>Steuerung</h2><div class="grid2">
+      const tc = this.touch;
+      if (tc) {
+        const ts = sec('Touch: Kamera-Empfindlichkeit'); for (const [n, v] of [['Niedrig', 0.6], ['Normal', 1], ['Hoch', 1.5]] as [string, number][]) opt(ts, n, tc.prefs.sens === v, () => tc.setPrefs({ sens: v }));
+        const tz = sec('Touch: Tastengrösse'); for (const [n, v] of [['Klein', 0.85], ['Normal', 1], ['Gross', 1.2]] as [string, number][]) opt(tz, n, tc.prefs.size === v, () => tc.setPrefs({ size: v }));
+        const tw = sec('Touch: Anordnung'); opt(tw, 'Stick links', !tc.prefs.swap, () => tc.setPrefs({ swap: false })); opt(tw, 'Stick rechts', tc.prefs.swap, () => tc.setPrefs({ swap: true }));
+      }
+      if (!tc) s.insertAdjacentHTML('beforeend', `<h2>Steuerung</h2><div class="grid2">
         <div class="kv"><span>Bewegen / Fahren</span><span>W A S D</span></div><div class="kv"><span>Umsehen</span><span>Maus / Pfeiltasten</span></div>
         <div class="kv"><span>Sprinten</span><span>Shift</span></div><div class="kv"><span>Gehen an/aus</span><span>Caps Lock</span></div>
         <div class="kv"><span>Springen / Handbremse</span><span>Leertaste</span></div><div class="kv"><span>Ducken</span><span>C</span></div>
         <div class="kv"><span>Interagieren, Ein-/Aussteigen</span><span>E</span></div><div class="kv"><span>Kamera (3rd / 1st Person)</span><span>V</span></div>
-        <div class="kv"><span>Licht / Hupe</span><span>L / H</span></div><div class="kv"><span>Karte / Inventar</span><span>M / Tab</span></div></div>
-        <p style="font-size:11px;opacity:.55;margin-top:18px">${this.geo.w.meta.attribution}</p>`);
+        <div class="kv"><span>Licht / Hupe</span><span>L / H</span></div><div class="kv"><span>Karte / Inventar</span><span>M / Tab</span></div></div>`);
+      s.insertAdjacentHTML('beforeend', `<p style="font-size:11px;opacity:.55;margin-top:18px">${this.geo.w.meta.attribution}</p>`);
     });
     render();
   }
@@ -167,6 +202,37 @@ class App implements Ctx {
     if (!n) return;
     const sp = this.roadSpot(n.x, n.z, true);
     if (v) { v.place(sp.x, sp.z, sp.h, this.geo); v.sunk = false; } else p.teleport(sp.x, sp.z, sp.h);
+  }
+
+  /** Dynamic render resolution: lowers the pixel ratio when the frame rate stays low and restores it when there is headroom. */
+  private adaptResolution(dt: number) {
+    if (!this.dynRes || !this.started || this.paused) return;
+    if (this.fps < 27) { this.slowT += dt; this.fastT = 0; } else if (this.fps > 52) { this.fastT += dt; this.slowT = 0; } else { this.slowT = this.fastT = 0; }
+    let s = this.prScale;
+    if (this.slowT > 2.5 && s > 0.55) { s = Math.max(0.55, s - 0.12); this.slowT = 0; }
+    else if (this.fastT > 6 && s < 1) { s = Math.min(1, s + 0.08); this.fastT = 0; }
+    if (s !== this.prScale) { this.prScale = s; this.renderer.setPixelRatio(this.prBase * s); if (this.composer) this.composer.setPixelRatio(this.prBase * s); }
+  }
+
+  /** Title-screen panel to enter or remove the player's own Google Maps key for the photorealistic 3D city. */
+  private googlePanel(key: string, testUrl: boolean) {
+    const t = document.getElementById('title'); if (!t) return;
+    const box = document.createElement('div'); box.id = 'gbox'; box.className = 'panel';
+    const row = t.querySelector('.att')!; t.insertBefore(box, row);
+    if (key || testUrl) {
+      box.innerHTML = '<b>Google-3D-Bern aktiv.</b> <span id="gstat">Lade Stadtmodell …</span> ';
+      if (key) box.appendChild(this.hud.button('Schlüssel entfernen', () => { setGoogleKey(''); location.reload(); }));
+      const st = box.querySelector('#gstat') as HTMLElement;
+      const iv = setInterval(() => {
+        const g = this.google; if (!g || !st.isConnected) { clearInterval(iv); return; }
+        st.textContent = g.error ? 'Fehler: Google hat die Anfrage abgelehnt (' + g.error.slice(0, 120) + '). Schlüssel und «Map Tiles API» prüfen.' : g.models ? g.models + ' Kacheln geladen.' : 'Lade Stadtmodell …';
+      }, 700);
+    } else {
+      box.innerHTML = '<b>Fotorealistisches Google-3D-Bern</b> – eigenen Google-Maps-Schlüssel (Map Tiles API) einfügen. Er bleibt nur auf diesem Gerät gespeichert.<div class="row"><input id="gkey" type="text" inputmode="latin" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="API-Schlüssel (AIza…)"></div>';
+      const inp = box.querySelector('#gkey') as HTMLInputElement;
+      inp.addEventListener('keydown', e => e.stopPropagation());
+      box.querySelector('.row')!.appendChild(this.hud.button('Aktivieren', () => { const v = inp.value.trim(); if (v.length < 20) { inp.focus(); return; } setGoogleKey(v); location.reload(); }));
+    }
   }
 
   private resize() {
@@ -185,12 +251,16 @@ class App implements Ctx {
       this.env.update(dt, this.camera, new THREE.Vector3(z.x, y, z.z));
     } else if (!this.paused) this.step(dt);
     this.mdx = this.mdy = 0;
+    if (this.touch) this.touch.update();
+    if (this.google) { const p = this.started ? this.player.pos : this.camera.position; this.google.update(dt, p.x, p.z, (x, z) => this.geo.surface(x, z, this.started ? p.y + 1.5 : 1e9), this.env.night, this.env.cur.cloud); }
+    this.adaptResolution(dt);
     if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera);
   }
 
   step(dt: number) {
     const p = this.player, geo = this.geo, env = this.env, game = this.game, hud = this.hud, audio = this.audio;
     this.input.mdx = this.mdx; this.input.mdy = this.mdy;
+    const tc = this.touch; this.input.ax = tc ? tc.ax : 0; this.input.ay = tc ? tc.ay : 0; this.input.steer = tc ? tc.steer : 0;
     const k = this.keys;
     // interactions
     const inter = game.interaction();
@@ -219,7 +289,7 @@ class App implements Ctx {
     const car = p.vehicle;
     if (car) {
       car.throttle = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
-      car.steerIn = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
+      car.steerIn = clamp((k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + this.input.steer, -1, 1);
       car.handbrake = k.has('Space'); car.brake = 0;
       if (this.input.pressed('KeyL')) car.setLights(!car.lightsOn);
       if (this.input.pressed('KeyH')) { audio.horn(); this.crowd.notify('horn', car.x, car.z); }

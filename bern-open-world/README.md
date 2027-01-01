@@ -23,3 +23,20 @@ npm run dev        # http://localhost:5173  (?q=low|medium|high|ultra)
 
 ## Aufbau
 `src/data.ts` Geodaten, Kollision, Strassengraph, A* · `src/city.ts` Stadtgeometrie · `src/sky.ts` Tageszeit/Wetter · `src/vehicle.ts` Fahrphysik, KI-Verkehr, Trams · `src/peds.ts` Passanten · `src/player.ts` Spielfigur/Kamera · `src/game.ts` Missionen, Wirtschaft, Speichern · `src/hud.ts` HUD/Karte · `src/audio.ts` synthetisches Audio · `src/main.ts` Hauptschleife.
+
+## Handy-Version (Stand dieser Änderung)
+
+- **Touch-Steuerung** (`src/touch.ts`): Bewegungsstick links, Wischen rechts zum Umsehen, Tasten für Aktion, Springen,
+  Sprinten, Ducken; im Fahrzeug Lenkbalken, Gas, Bremse, Handbremse, Licht, Hupe, Aussteigen. Empfindlichkeit,
+  Tastengrösse und Seitenanordnung sind im Pausenmenü einstellbar. Sichere Bereiche (Notch) werden berücksichtigt.
+- **Qualitätsstufen**: Performance, Balanced, High, Ultra; automatische Vorauswahl nach Gerät, dazu dynamische
+  Renderauflösung (`?dr=0` schaltet sie ab).
+- **Google-3D-Bern** (`src/gtiles.ts`): Mit einem eigenen Google-Maps-Schlüssel (Map Tiles API), der auf dem
+  Titelbildschirm eingegeben und nur im Browser des Geräts gespeichert wird, streamt das Spiel Googles
+  «Photorealistic 3D Tiles» als sichtbare Stadt. Spiellogik (Gelände, Kollision, Verkehr) bleibt auf swisstopo/OSM.
+  Die Kacheln werden nur gestreamt und angezeigt, nicht gespeichert; die Google-Quellenangabe steht im Bild.
+  **Mit echten Google-Daten ist dieser Modus noch nicht geprüft** (kein Schlüssel in der Entwicklungsumgebung).
+  Geprüft ist die Lageberechnung mit einem Testmodell (`tools/mock_tiles.py`, unabhängig mit pyproj erzeugt):
+  Abweichung unter 1 m in der Lage, wenige Millimeter in der Höhe.
+
+Tests: `node tools/touchtest.mjs` (Touch, 18 Prüfungen im Format 844×390), `node tools/playtest.mjs basic`.

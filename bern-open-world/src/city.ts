@@ -50,7 +50,7 @@ export class City {
   private mats = new Map<string, THREE.Material>();
   private clockCtx?: CanvasRenderingContext2D; private clockTex?: THREE.CanvasTexture; private lastClock = -1;
 
-  constructor(private geo: Geo, private lib: TexLib, private q: { terrainStep: number; shadows: boolean }) {}
+  constructor(private geo: Geo, private lib: TexLib, private q: { terrainStep: number; shadows: boolean; light?: boolean }) {}
 
   private bucket(x: number, z: number, mat: string): Geom {
     const k = `${Math.floor(x / CHUNK)}_${Math.floor(z / CHUNK)}|${mat}`;
@@ -71,11 +71,15 @@ export class City {
     this.mats.set('deck', patchSurface(lib.asphalt.clone(), { puddles: true, snow: 0.45 }));
     this.mats.set('deckSide', lib.concrete);
     this.buildCover();
-    this.buildTerrain();
+    // light mode: the visible city comes from streamed photogrammetry, so only the data the game logic needs is built
+    const light = !!this.q.light;
+    if (!light) this.buildTerrain();
     this.buildWater();
-    for (const b of this.geo.w.buildings) if (!b.hp) this.building(b, false);
-    for (const b of this.geo.w.parts) this.building(b, true);
-    this.buildRoads();
+    if (!light) {
+      for (const b of this.geo.w.buildings) if (!b.hp) this.building(b, false);
+      for (const b of this.geo.w.parts) this.building(b, true);
+      this.buildRoads();
+    }
     for (const [k, g] of this.buckets) {
       if (!g.pos.length) continue;
       const mk = k.split('|')[1];
@@ -85,7 +89,7 @@ export class City {
       this.group.add(m);
     }
     this.buckets.clear();
-    this.buildTrees();
+    if (light) this.foliage = new THREE.MeshStandardMaterial(); else this.buildTrees();
     this.buildFurniture();
     this.findLandmarks();
   }

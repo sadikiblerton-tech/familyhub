@@ -39,6 +39,7 @@ export class Rig {
   phase = Math.random() * 6;
   private cur = new Float32Array(16); private tgt = new Float32Array(16);
 
+  static blob = false; static blobMaterial: THREE.Material | null = null;
   constructor(public look: Look, shadows = true) {
     const s = look.height / 1.75, b = look.build;
     const add = (parent: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material, sx: number, sy: number, sz: number, x: number, y: number, z: number) => {
@@ -46,6 +47,7 @@ export class Rig {
     };
     const skin = mat(look.skin, 0.7), top = mat(look.top), bottom = mat(look.bottom), shoes = mat(look.shoes, 0.6), hair = mat(look.hair, 0.95);
     this.root.add(this.body); this.body.scale.setScalar(s);
+    if (Rig.blob) { const sh = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), Rig.blobMaterial!); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.05; sh.renderOrder = 2; this.root.add(sh); }
     this.body.add(this.hips); this.hips.position.y = 0.92;
     add(this.hips, G.capsule, bottom, 0.15 * b, 0.1, 0.11 * b, 0, 0, 0);
     this.hips.add(this.torso); this.torso.position.y = 0.06;

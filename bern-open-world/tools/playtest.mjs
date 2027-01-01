@@ -7,7 +7,7 @@ import { createRequire } from 'module';
 import { mkdirSync } from 'fs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const mode = process.argv[2] || 'all';
-const URL = process.env.URL || 'http://127.0.0.1:5173/?q=low';
+const URL = process.env.URL || 'http://127.0.0.1:5173/?q=low&dr=0';
 mkdirSync('test-out', { recursive: true });
 const results = [];
 const check = (name, ok, info = '') => { results.push({ name, ok }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${info ? '  — ' + info : ''}`); };

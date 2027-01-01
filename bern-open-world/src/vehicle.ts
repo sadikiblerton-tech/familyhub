@@ -54,6 +54,8 @@ export class Vehicle {
   edge: GEdge | null = null; s = 0; next: GEdge | null = null; wait = 0; aiSpeed = 0; stuck = 0;
   private bodyPitch = 0; private bodyRoll = 0; private prevVf = 0;
 
+  /** Soft contact shadow under each car, used when the ground (photogrammetry) cannot receive real shadows. */
+  static blob = false;
   constructor(public spec: CarSpec, color?: number, shadows = true) {
     const s = spec, L = s.len, H = L / 2, gc = 0.2;
     this.paint = new THREE.MeshPhysicalMaterial({ color: color ?? PAINTS[Math.floor(Math.random() * PAINTS.length)], roughness: 0.38, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.08 });
@@ -65,7 +67,8 @@ export class Vehicle {
     const glass = extrudeProfile([[s.cBase, s.belt - 0.02], [s.roofR, roofY], [s.roofF, roofY], [s.aBase, s.belt - 0.02]], s.wid - 0.22, 0.06);
     const glassMesh = new THREE.Mesh(glass, sharedMat.glass);
     const roof = new THREE.Mesh(new THREE.BoxGeometry(s.wid - 0.34, 0.07, Math.max(0.3, s.roofF - s.roofR + 0.12)), this.paint); roof.position.set(0, roofY + 0.025, (s.roofF + s.roofR) / 2);
-    this.body.add(bodyMesh, glassMesh, roof); this.cabin.push(glassMesh, roof);
+    this.body.add(bodyMesh, glassMesh, roof);
+    if (Vehicle.blob) { const sh = new THREE.Mesh(new THREE.PlaneGeometry(s.wid + 0.5, L + 0.6), blobMat()); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.06; sh.renderOrder = 2; this.body.add(sh); } this.cabin.push(glassMesh, roof);
     if (s.id === 'bus' || s.id === 'van') { // solid sides for van cargo area / window band for bus
       const side = new THREE.Mesh(new THREE.BoxGeometry(s.wid - 0.02, s.id === 'bus' ? 0.5 : s.hgt - s.belt - 0.1, s.id === 'bus' ? L - 0.6 : (s.roofR + 0.9) - s.cBase + 1.6), this.paint);
       side.position.set(0, s.id === 'bus' ? s.hgt - 0.3 : (s.belt + s.hgt) / 2 - 0.02, s.id === 'bus' ? 0 : -H + (((s.roofR + 0.9) - s.cBase + 1.6) / 2) + 0.12);
@@ -486,4 +489,14 @@ export class Traffic {
       c.rotation.y = Math.atan2(p0[0] - p1[0], p0[1] - p1[1]);
     });
   }
+}
+
+let _blob: THREE.MeshBasicMaterial | null = null;
+/** Shared soft dark material for contact shadows. */
+export function blobMat(): THREE.MeshBasicMaterial {
+  if (_blob) return _blob;
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!;
+  const gr = g.createRadialGradient(32, 32, 6, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,.6)'); gr.addColorStop(0.7, 'rgba(0,0,0,.38)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return _blob = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2 });
 }

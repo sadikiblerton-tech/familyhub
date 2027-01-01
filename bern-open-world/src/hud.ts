@@ -22,7 +22,7 @@ export class Hud {
   private eSub: HTMLElement; private eToasts: HTMLElement; private eBanner: HTMLElement; private eStreet: HTMLElement; private eTimer: HTMLElement; private eRep: HTMLElement;
   private eFade: HTMLElement; private eCross: HTMLElement; private huds: HTMLElement[] = [];
   private subT = 0; private cache: Record<string, string> = {}; modal: HTMLElement | null = null; bigMap: HTMLElement | null = null;
-  onModal: (open: boolean) => void = () => {};
+  onModal: (open: boolean) => void = () => {}; onPromptTap: () => void = () => {};
 
   constructor(private geo: Geo, city: City) {
     this.root = document.getElementById('ui')!;
@@ -32,7 +32,7 @@ export class Hud {
     const top = add('top', 'hud');
     this.eMoney = el('div', 'panel'); this.eMoney.id = 'money'; this.eClock = el('div', 'panel'); this.eClock.id = 'clock'; this.eRep = el('div', 'panel'); this.eRep.id = 'rep';
     top.append(this.eMoney, this.eClock, this.eRep);
-    this.eObj = add('obj', 'hud panel'); this.eTimer = add('timer', 'hud panel'); this.eCar = add('car', 'hud panel'); this.ePrompt = add('prompt', 'hud panel');
+    this.eObj = add('obj', 'hud panel'); this.eTimer = add('timer', 'hud panel'); this.eCar = add('car', 'hud panel'); this.ePrompt = add('prompt', 'hud panel'); this.ePrompt.addEventListener('pointerdown', (e) => { e.preventDefault(); this.onPromptTap(); });
     this.eSub = add('sub', 'hud'); this.eToasts = add('toasts', 'hud'); this.eBanner = add('banner', '', '<div class="a"></div><div class="b"></div><div class="c"></div>');
     this.eCross = add('cross', 'hud'); this.eFade = add('fade', '');
     for (const e of [this.eObj, this.eTimer, this.eCar, this.ePrompt, this.eSub]) e.style.display = 'none';
@@ -120,10 +120,11 @@ export class Hud {
   }
   button(label: string, fn: () => void, cls = ''): HTMLButtonElement { const b = el('button', 'btn ' + cls, label) as HTMLButtonElement; b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; }
 
-  title(onStart: (cont: boolean) => void, hasSave: boolean, attribution: string) {
+  title(onStart: (cont: boolean) => void, hasSave: boolean, attribution: string, touch = false) {
     const t = el('div'); t.id = 'title';
-    t.innerHTML = `<div class="logo">BERN<b>.</b></div><div class="tag">Open World</div><div class="row" id="tbtn"></div>
+    t.innerHTML = `<div class="logo">BERN<b>.</b></div><div class="tag">Mobile Open World</div><div class="row" id="tbtn"></div>
       <div class="att">Steuerung: <kbd class="k">W A S D</kbd> bewegen · <kbd class="k">Maus</kbd> umsehen · <kbd class="k">Shift</kbd> sprinten · <kbd class="k">Leertaste</kbd> springen / Handbremse · <kbd class="k">C</kbd> ducken · <kbd class="k">E</kbd> interagieren / ein- und aussteigen · <kbd class="k">V</kbd> Kamera · <kbd class="k">M</kbd> Karte · <kbd class="k">Tab</kbd> Inventar · <kbd class="k">L</kbd> Licht · <kbd class="k">H</kbd> Hupe · <kbd class="k">Esc</kbd> Menü<br><br>${attribution} Alle Texturen, Modelle und Klänge sind prozedural erzeugt. Figuren, Firmen und Handlung sind frei erfunden.</div>`;
+    if (touch) t.querySelector('.att')!.innerHTML = `Steuerung: linker Daumen bewegt · rechts wischen zum Umsehen · Tasten rechts für Aktion, Springen, Sprinten · im Auto: Lenkbalken links, Gas und Bremse rechts.<br><br>${attribution} Figuren, Firmen und Handlung sind frei erfunden.`;
     const row = t.querySelector('#tbtn')!;
     if (hasSave) row.appendChild(this.button('Weiterspielen', () => { t.remove(); onStart(true); }, 'pri'));
     row.appendChild(this.button(hasSave ? 'Neues Spiel' : 'Spiel starten', () => { t.remove(); onStart(false); }, hasSave ? '' : 'pri'));
@@ -144,7 +145,7 @@ export class Hud {
     }
     g.fillStyle = '#fff'; g.strokeStyle = '#e2001a'; g.lineWidth = 4; g.beginPath(); g.arc(X(px), Z(pz), 9, 0, 7); g.fill(); g.stroke();
     c.onclick = (e) => { const r = c.getBoundingClientRect(); onPick(geo.xMin + (e.clientX - r.left) / r.width * W, geo.zMin + (e.clientY - r.top) / r.height * H); this.hideBigMap(); onClose(); };
-    m.appendChild(c); m.appendChild(el('div', 'cap', 'Klick setzt einen Wegpunkt · <kbd class="k">M</kbd> schliesst die Karte · Norden ist oben'));
+    m.appendChild(c); m.appendChild(el('div', 'cap', 'Tippen oder Klicken setzt einen Wegpunkt · Norden ist oben')); m.appendChild(this.button('Schliessen', () => this.hideBigMap(), 'mapclose'));
     this.root.appendChild(m); this.bigMap = m; this.onModal(true);
   }
   hideBigMap() { if (this.bigMap) { this.bigMap.remove(); this.bigMap = null; this.onModal(false); } }
