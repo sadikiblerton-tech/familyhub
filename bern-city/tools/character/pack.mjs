@@ -1,0 +1,40 @@
+// Packs raw characters for the web: node tools/character/pack.mjs [id ...]
+// 1. triangle budget per mesh (meshoptimizer, attribute aware)  2. distant versions *_lod1  3. gltfpack: quantisation, meshopt compression, KTX2 textures
+import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { execFileSync } from 'node:child_process';
+import { NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions'; import { MeshoptSimplifier as MS } from 'meshoptimizer'; import sharp from 'sharp'; import crypto from 'node:crypto'; import { encodeToKTX2 } from 'ktx2-encoder'; import { KHRTextureBasisu } from '@gltf-transform/extensions';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), RAW = ROOT + '/test-out/character/raw/', OUT = ROOT + '/public/models/character/', TMP = ROOT + '/test-out/character/'; await MS.ready; fs.mkdirSync(OUT, { recursive: true });
+const META = { npc_m1: ['m', 46], npc_m2: ['m', 73], npc_m3: ['m', 24], npc_m4: ['m', 34], npc_w1: ['f', 27], npc_w2: ['f', 52], npc_w3: ['f', 71], npc_w4: ['f', 36], player: ['m', 31] };
+const BUDGET = { player: { skin: 10500, cloth: 17500, hair: 6200, eyes: 612, teeth: 192, lod: { skin: 1300, cloth: 2200, hair: 600 } }, npc: { skin: 5200, cloth: 6200, hair: 2200, eyes: 360, lod: { skin: 900, cloth: 1700, hair: 450 } } };
+const ids = process.argv.slice(2).length ? process.argv.slice(2) : fs.readdirSync(RAW).filter((f) => f.endsWith('.glb')).map((f) => f.slice(0, -4)), io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+
+/** Simplified copy of a primitive; unused vertices are dropped, morph targets follow. */
+function reduce(doc, prim, tris, lod) {
+  const P = prim.getAttribute('POSITION'), N = prim.getAttribute('NORMAL'), U = prim.getAttribute('TEXCOORD_0'), pos = new Float32Array(P.getArray()), ix = new Uint32Array(prim.getIndices().getArray()), n = P.getCount(), at = new Float32Array(n * 5); for (let i = 0; i < n; i++) { const a = N.getElement(i, []), b = U.getElement(i, []); at.set([...a, ...b], i * 5); }
+  let out = ix; if (ix.length / 3 > tris * 1.03) { [out] = MS.simplifyWithAttributes(ix, pos, 3, at, 5, lod ? [.2, .2, .2, .3, .3] : [.5, .5, .5, 1.5, 1.5], null, Math.floor(tris) * 3, lod ? 0.08 : 0.02, lod ? [] : ['LockBorder']); if (lod && out.length > tris * 3 * 1.25) [out] = MS.simplifySloppy(ix, pos, 3, null, Math.floor(tris) * 3, 0.1); }
+  const map = new Int32Array(n).fill(-1), keep = []; const idx = out.map((v) => { if (map[v] < 0) { map[v] = keep.length; keep.push(v); } return map[v]; }), take = (a) => { const s = a.getElementSize(), A = a.getArray(), r = new A.constructor(keep.length * s); keep.forEach((v, i) => { for (let k = 0; k < s; k++) r[i * s + k] = A[v * s + k]; }); return doc.createAccessor().setType(a.getType()).setNormalized(a.getNormalized()).setArray(r).setBuffer(doc.getRoot().listBuffers()[0]); };
+  const q = doc.createPrimitive().setMaterial(prim.getMaterial()).setIndices(doc.createAccessor().setType('SCALAR').setArray(idx).setBuffer(doc.getRoot().listBuffers()[0])); for (const s of prim.listSemantics()) q.setAttribute(s, take(prim.getAttribute(s))); if (!lod) for (const t of prim.listTargets()) { const r = doc.createPrimitiveTarget(); for (const s of t.listSemantics()) r.setAttribute(s, take(t.getAttribute(s))); q.addTarget(r); } return q;
+}
+/** UASTC for everything that is seen close or carries normals, ETC1S for occlusion/roughness; results are cached by content. */
+async function textures(doc, id) {
+  doc.createExtension(KHRTextureBasisu).setRequired(true); fs.mkdirSync(TMP + 'ktx', { recursive: true }); const npc = id !== 'player';
+  for (const t of doc.getRoot().listTextures()) {
+    const n = t.getName(), src = t.getImage(), normal = /normal/.test(n), colour = /albedo/.test(n), orm = /_orm$/.test(n), small = orm && !npc ? 1024 : 0, o = orm ? { isUASTC: false, qualityLevel: 190, compressionLevel: 2 } : { isUASTC: true, uastcLDRQualityLevel: 1, enableRDO: true, rdoQualityLevel: normal ? 1.0 : 1.6, needSupercompression: true };
+    const f = TMP + 'ktx/' + crypto.createHash('md5').update(src).update(JSON.stringify(o) + small).digest('hex') + '.ktx2';
+    if (!fs.existsSync(f)) fs.writeFileSync(f, await encodeToKTX2(new Uint8Array(src), { ...o, generateMipmap: true, isNormalMap: normal, isPerceptual: colour, isSetKTX2SRGBTransferFunc: colour, isKTX2File: true, imageDecoder: async (b) => { let i = sharp(b).ensureAlpha(); if (small) i = i.resize(small, small); const { data, info } = await i.raw().toBuffer({ resolveWithObject: true }); return { data: new Uint8Array(data), width: info.width, height: info.height }; } }));
+    t.setImage(new Uint8Array(fs.readFileSync(f))).setMimeType('image/ktx2'); console.log('  ', n, (fs.statSync(f).size / 1024).toFixed(0), 'KB');
+  }
+}
+/** Distant hair: every k-th card, widened. */
+function thinHair(doc, prim, tris) { const ix = prim.getIndices().getArray(), P = prim.getAttribute('POSITION'), n = P.getCount(), par = Int32Array.from({ length: n }, (_, i) => i), f = (a) => { while (par[a] !== a) a = par[a] = par[par[a]]; return a; }; for (let i = 0; i < ix.length; i += 3) { par[f(ix[i])] = f(ix[i + 1]); par[f(ix[i + 1])] = f(ix[i + 2]); }
+  const parts = new Map(); for (let i = 0; i < ix.length; i += 3) { const r = f(ix[i]); (parts.get(r) ?? parts.set(r, []).get(r)).push(ix[i], ix[i + 1], ix[i + 2]); } const L = [...parts.values()].sort((a, b) => b.length - a.length), big = L.filter((l) => l.length > 90), cap = L.filter((l) => l.length <= 6), small = L.filter((l) => l.length <= 90 && l.length > 6), have = big.reduce((a, l) => a + l.length / 3, 0), each = small.reduce((a, l) => a + l.length / 3, 0) / (small.length || 1), want = Math.max(40, Math.floor((tris - Math.min(have, tris * .6)) / (each || 1))), step = Math.max(1, small.length / want), out = []; for (const l of big) out.push(...l); for (const l of cap) out.push(...l); for (let i = 0; i < small.length; i += step) out.push(...small[Math.floor(i)]); return out; }
+
+for (const id of ids) {
+  const doc = await io.read(RAW + id + '.glb'), B = BUDGET[id === 'player' ? 'player' : 'npc'], scene = doc.getRoot().listScenes()[0], skin = doc.getRoot().listSkins()[0], count = {}; let lodSum = 0;
+  for (const node of doc.getRoot().listNodes().filter((n) => n.getMesh())) {
+    const name = node.getName(), mesh = node.getMesh(), prim = mesh.listPrimitives()[0]; let full = prim; if (B[name] && name !== 'hair') { full = reduce(doc, prim, B[name], false); mesh.removePrimitive(prim); mesh.addPrimitive(full); } count[name] = full.getIndices().getCount() / 3;
+    const l = B.lod[name]; if (l) { let src = full; if (name === 'hair') { src = prim.clone().setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(thinHair(doc, prim, l))).setBuffer(doc.getRoot().listBuffers()[0])); } const q = reduce(doc, src, name === 'hair' ? 1e9 : l, true); const m = doc.createMesh(name + '_lod1').addPrimitive(q); scene.addChild(doc.createNode(name + '_lod1').setMesh(m).setSkin(skin)); lodSum += q.getIndices().getCount() / 3; }
+  }
+  const t0 = Date.now(); await textures(doc, id); const tmp = TMP + id + '_pre.glb'; await io.write(tmp, doc);
+  execFileSync(ROOT + '/node_modules/.bin/gltfpack', ['-i', tmp, '-o', OUT + id + '.glb', '-cc', '-kn', '-km', '-ke', '-vpf', '-vtf'], { stdio: 'inherit' });
+  const raw = JSON.parse(fs.readFileSync(RAW + id + '.json')), e = { id, sex: META[id]?.[0] ?? 'm', age: META[id]?.[1] ?? 40, height: +raw.height.toFixed(3), tris: Object.values(count).reduce((a, b) => a + b, 0), lodTris: lodSum, bytes: fs.statSync(OUT + id + '.glb').size }; fs.writeFileSync(TMP + id + '.meta.json', JSON.stringify(e)); const people = Object.keys(META).filter((k) => fs.existsSync(TMP + k + '.meta.json') && fs.existsSync(OUT + k + '.glb')).map((k) => JSON.parse(fs.readFileSync(TMP + k + '.meta.json'))); fs.writeFileSync(OUT + 'people.json', JSON.stringify(people, null, 1)); console.log(id, count, 'lod', lodSum, (e.bytes / 1e6).toFixed(2), 'MB', ((Date.now() - t0) / 1000).toFixed(0), 's'); fs.unlinkSync(tmp);
+}

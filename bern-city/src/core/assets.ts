@@ -1,0 +1,71 @@
+// Cached asset loading: GLB with meshopt/KTX2, textures, JSON, binaries.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'meshoptimizer/decoder';
+import type { IAssets } from './types';
+
+/** Resolves paths relative to the deployed folder, so "world/x.json" and "/world/x.json" both work. */
+export function resolveUrl(url: string): string {
+  if (/^(https?:|data:|blob:)/.test(url)) return url;
+  return new URL(url.replace(/^\/+/, '').replace(/^public\//, ''), document.baseURI).href;
+}
+
+export class Assets implements IAssets {
+  private gltfLoader = new GLTFLoader();
+  private ktx2 = new KTX2Loader();
+  private texLoader = new THREE.TextureLoader();
+  private cache = new Map<string, Promise<unknown>>();
+  bytes = 0; pending = 0;
+  constructor(renderer: THREE.WebGLRenderer, private anisotropy: number) {
+    this.ktx2.setTranscoderPath(resolveUrl('engine/basis/')).detectSupport(renderer);
+    this.gltfLoader.setKTX2Loader(this.ktx2);
+    this.gltfLoader.setMeshoptDecoder(MeshoptDecoder as never);
+  }
+  private once<T>(key: string, f: () => Promise<T>): Promise<T> {
+    let p = this.cache.get(key) as Promise<T> | undefined;
+    if (!p) {
+      this.pending++;
+      p = f().finally(() => { this.pending--; });
+      // A failed download may be retried later.
+      p.catch(() => this.cache.delete(key));
+      this.cache.set(key, p);
+    }
+    return p;
+  }
+  private async fetchOk(url: string): Promise<Response> {
+    const r = await fetch(resolveUrl(url));
+    // The dev server answers unknown paths with index.html; treat that as missing.
+    if (!r.ok || (r.headers.get('content-type') ?? '').startsWith('text/html')) throw new Error(`Datei fehlt: ${url} (${r.status})`);
+    return r;
+  }
+  gltf(url: string) {
+    return this.once('g:' + url, async () => {
+      const buf = await (await this.fetchOk(url)).arrayBuffer();
+      this.bytes += buf.byteLength;
+      const base = resolveUrl(url).replace(/[^/]*$/, '');
+      const g = await this.gltfLoader.parseAsync(buf, base);
+      g.scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        for (const mat of Array.isArray(m.material) ? m.material : [m.material]) for (const v of Object.values(mat)) if ((v as THREE.Texture)?.isTexture) (v as THREE.Texture).anisotropy = this.anisotropy;
+      });
+      return { scene: g.scene, animations: g.animations };
+    });
+  }
+  texture(url: string, opts: { srgb?: boolean; repeat?: boolean } = {}): Promise<THREE.Texture> {
+    return this.once(`t:${url}:${opts.srgb}:${opts.repeat}`, async () => {
+      const t = await (/\.ktx2$/i.test(url) ? this.ktx2.loadAsync(resolveUrl(url)) : this.texLoader.loadAsync(resolveUrl(url)));
+      if (opts.srgb) t.colorSpace = THREE.SRGBColorSpace;
+      else if (!/\.ktx2$/i.test(url)) t.colorSpace = THREE.NoColorSpace;
+      if (opts.repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = this.anisotropy;
+      t.needsUpdate = true;
+      return t;
+    });
+  }
+  json<T>(url: string): Promise<T> { return this.once('j:' + url, async () => (await this.fetchOk(url)).json() as Promise<T>); }
+  bin(url: string): Promise<ArrayBuffer> {
+    return this.once('b:' + url, async () => { const b = await (await this.fetchOk(url)).arrayBuffer(); this.bytes += b.byteLength; return b; });
+  }
+}
