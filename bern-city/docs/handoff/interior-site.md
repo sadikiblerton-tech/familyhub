@@ -2,7 +2,7 @@
 
 Geschrieben von **interior**. Maschinenlesbar: `public/models/interior/site.json` (erzeugt von `tools/interior/site.py`, alle Punkte in Weltkoordinaten, dazu das lokale System).
 
-> **Entschieden (Koordination)**: Diese Datei und `public/models/interior/site.json` sind verbindlich, city passt sich an. Aufgaben: `docs/handoff/00-ENTSCHEID-b485.md`.
+> **Entschieden (Koordination)**: Diese Datei und `public/models/interior/site.json` sind verbindlich, city passt sich an. Aufgaben: `docs/handoff/00-ENTSCHEID-b485.md`. Stand: city hat Raster, Öffnungen, Geländeloch und Vorplatz übernommen; Treppenhauskopf und Liftschacht bleiben unter dem Dach (Bild von oben geprüft).
 
 - **Gebäude `b485`**, Waldmannstrasse 25, östlichste Wohnscheibe an der Waldmannstrasse, freie Morgensonne (07:30, 18. Juni: Azimut 73°, Höhe 16.7°, gegen die Hüllen gerechnet).
 - Lokales System: Ursprung (161.572, −89.443) = Nordwestecke. `t` nach Osten (0 Westfassade, 11.53 Ostfassade), `s` nach Süden (0 … 84.5). Welt: `x = 161.572 + 0.98202 t + 0.18878 s`, `z = −89.443 − 0.18878 t + 0.98202 s`. Drehung `rotation.y = 0.18992`.
