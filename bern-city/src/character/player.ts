@@ -8,7 +8,7 @@ import type { CharacterRig } from './rig';
 import type { CharacterLibrary } from './library';
 import { clamp, damp, wrap } from './mathx';
 
-export const SPEED = { walk: 1.45, brisk: 1.95, run: 4.6, sprint: 6.2, crouch: 0.9 };
+export const SPEED = { walk: 1.5, run: 3.5, sprint: 5.6, crouch: 0.9 };
 const R = 0.27, H = 0.60, CENTER = R + H;
 
 export class PlayerController implements ISystem {
@@ -66,7 +66,7 @@ export class PlayerController implements ISystem {
       if (d < g.best - 0.03 || d <= g.stop) { g.best = d; g.idle = 0; } else g.idle += dt;
       if (this.goal && (g.idle > 2 || g.t > 12 + d * 3)) { this.goal = null; g.done(false); }
     } else if (mag > 0.05 && cam) {
-      const run = i.held('sprint') && this.stamina > 0.02, lim = Math.min(this.speedLimit, 99); crouch = i.held('crouch'); max = crouch ? SPEED.crouch : run ? (this.runT > 1.2 ? SPEED.sprint : SPEED.run) : mag > 0.97 && i.isTouch ? SPEED.brisk : SPEED.walk; max = Math.min(max, lim); this.runT = run ? this.runT + dt : 0;
+      const run = i.held('sprint') && this.stamina > 0.02, lim = Math.min(this.speedLimit, 99); crouch = i.held('crouch'); max = crouch ? SPEED.crouch : run ? (this.runT > 2.5 ? SPEED.sprint : SPEED.run) : SPEED.walk; max = Math.min(max, lim); this.runT = run ? this.runT + dt : 0;
       cam.moveDir(mx / mag, my / mag, w); w.multiplyScalar(max * (run ? 1 : 0.35 + 0.65 * mag)); if (cam.mode === 'first') face = cam.yaw;
       // sideways and backwards steps are slower
       if (!Number.isNaN(face)) { const f = (Math.sin(face) * w.x + Math.cos(face) * w.z) / (w.length() || 1); if (f < 0.5) { const cap = f < -0.5 ? 1.15 : 1.05; if (w.length() > cap) w.setLength(cap); } }
@@ -74,10 +74,10 @@ export class PlayerController implements ISystem {
     const sprinting = this.velocity.length() > 5; this.stamina = clamp(this.stamina + (sprinting ? -dt / 22 : dt / 14), 0, 1);
     // ---- turning: fast at a standstill, wide curves at speed
     const sp = Math.hypot(this.velocity.x, this.velocity.z), ws = Math.hypot(w.x, w.z); if (Number.isNaN(face) && ws > 0.05) face = Math.atan2(w.x, w.z); let err = 0;
-    if (!Number.isNaN(face)) { err = wrap(face - this.heading); const rate = sp < 0.3 ? 5.2 : sp < 2.2 ? 6.0 : 7.5 / Math.sqrt(sp), t = clamp(err * 7.5, -rate, rate); this.turn = damp(this.turn, t, 0.055, dt); this.heading = wrap(this.heading + this.turn * dt); } else { this.turn = damp(this.turn, 0, 0.05, dt); this.heading = wrap(this.heading + this.turn * dt); }
+    if (!Number.isNaN(face)) { err = wrap(face - this.heading); const rate = sp < 0.3 ? 4.2 : sp < 2.2 ? 4.0 : 6.5 / Math.sqrt(sp), t = clamp(err * 7.5, -rate, rate); this.turn = damp(this.turn, t, 0.055, dt); this.heading = wrap(this.heading + this.turn * dt); } else { this.turn = damp(this.turn, 0, 0.05, dt); this.heading = wrap(this.heading + this.turn * dt); }
     // turning on the spot first when the direction is far off, then accelerating along the facing direction
     const strafing = cam?.mode === 'first' || (this.goal && ws < 0.8), v = this.v.copy(w); if (!strafing && ws > 0.05) { const al = Math.max(0, Math.cos(err)), h = this.heading; const k = sp < 0.4 ? al ** 2 : 0.25 + 0.75 * al; v.set(Math.sin(h) * ws * k, 0, Math.cos(h) * ws * k); }
-    const dx = v.x - this.velocity.x, dz = v.z - this.velocity.z, dl = Math.hypot(dx, dz), up = Math.hypot(v.x, v.z) > sp, acc = !this.grounded ? 1.2 : up ? (ws > 2.3 ? 5.2 : 3.6) : ws > 0.1 ? 5.5 : sp > 2.5 ? 6.5 : 4.4, a = Math.min(dl, acc * dt); if (dl > 1e-6) { this.velocity.x += dx / dl * a; this.velocity.z += dz / dl * a; }
+    const dx = v.x - this.velocity.x, dz = v.z - this.velocity.z, dl = Math.hypot(dx, dz), up = Math.hypot(v.x, v.z) > sp, acc = !this.grounded ? 1.2 : up ? (ws > 2.3 ? 3.6 : 2.4) : ws > 0.1 ? 5.5 : sp > 2.5 ? 6.5 : 4.4, a = Math.min(dl, acc * dt); if (dl > 1e-6) { this.velocity.x += dx / dl * a; this.velocity.z += dz / dl * a; }
     // ---- jump with a short wind-up
     if (foot && i.pressed('jump') && this.grounded && this.jumpT < 0 && !this.goal) this.jumpT = 0;
     if (this.jumpT >= 0) { this.jumpT += dt; if (this.jumpT > 0.11) { this.jumpT = -1; if (this.coyote < 0.1) { this.vy = 3.05; this.grounded = false; this.air = 0.05; } } }

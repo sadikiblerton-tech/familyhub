@@ -41,6 +41,11 @@ function check(name, m, lim = {}) { const L = { mean: 0.015, max: 0.04, pen: 0.0
 const go = (v) => (t) => ({ v: [0, v * Math.min(1, t / 0.4)], warm: 2 });
 for (const v of [0.5, 0.9, 1.2, 1.45, 1.8, 2.1]) check(`walk ${v} m/s`, run(setup('flat', file), 'flat', 8, go(v)));
 for (const v of [2.6, 3.4, 4.6, 6.2]) check(`run ${v} m/s`, run(setup('flat', file), 'flat', 7, (t) => ({ v: [0, v * Math.min(1, t / 1)], warm: 2.5 })), { pos: 0.24, rot: 30 });
+// the legs must move like the recording: the cheap mode plays it untouched, the full mode solves the legs anew on the ground
+for (const v of [1.0, 1.5, 3.5]) {
+  const knee = (cheap) => { const rig = setup('flat', file), o = rig.object, sum = new Float64Array(20), n = new Float64Array(20), a = new V(), b = new V(), c = new V(); rig.cheap = cheap; for (let i = 0; i < 720; i++) { const u = v * Math.min(1, i / 60); o.position.z += u / 60; rig.locomotion({ velocity: new V(0, 0, u), heading: 0, grounded: true, crouch: 0 }, 1 / 60); rig.update(1 / 60); o.updateMatrixWorld(true); if (i < 240) continue; rig.bone('thigh_l').getWorldPosition(a); rig.bone('calf_l').getWorldPosition(b); rig.bone('foot_l').getWorldPosition(c); const k = Math.floor(rig.phase * 20) % 20; sum[k] += b.clone().sub(a).angleTo(c.sub(b)) * DEG; n[k]++; } return sum.map((x, k) => x / n[k]); };
+  const r = knee(true), g = knee(false), top = Math.max(...r) - Math.max(...g), mean = r.reduce((t, x, k) => t + Math.abs(x - g[k]), 0) / 20, bad = Math.abs(top) > 9 || mean > 9; if (bad) fails++; console.log(`${bad ? 'FAIL' : 'ok  '} ${('knee like the recording ' + v).padEnd(28)} bend in the swing ${Math.max(...g).toFixed(0)} of ${Math.max(...r).toFixed(0)} deg, mean difference ${mean.toFixed(1)} deg`);
+}
 check('backwards 1.0', run(setup('flat', file), 'flat', 6, (t) => ({ v: [0, -1 * Math.min(1, t / 0.4)], warm: 1.5 })));
 check('strafe left 1.0', run(setup('flat', file), 'flat', 6, (t) => ({ v: [Math.min(1, t / 0.4), 0], warm: 1.5 })));
 check('strafe right 1.0', run(setup('flat', file), 'flat', 6, (t) => ({ v: [-Math.min(1, t / 0.4), 0], warm: 1.5 })));

@@ -17,6 +17,7 @@ const HOLD = new Set(['get_up', 'pickup']);
 
 /** One footprint: point on the ground under the ankle, world space. */
 class Foot {
+  /** Where the print lay beside the recorded foot when it left the ground. */ ex = 0; ez = 0;
   x = 0; y = 0; z = 0; yaw = 0; nx = 0; ny = 1; nz = 0;
   swing = false; p0 = 0; w = 0; wy = 0; timer = 0; dur = 0; pitch = 0; lift = 0; toe = 0; y0 = 0; clear = 0;
   /** Landing point, refreshed during the swing. */
@@ -142,7 +143,13 @@ export class CharacterRig implements ICharacterRig {
     // Outside the clip range the stride follows speed with a power law like human walking.
     this.stride = s * clamp(v / ref, 0.05, 1.35) ** (v < ref ? 0.55 : 0.5); if (W.length === 1 || v < ref) this.stride = Math.max(0.30, this.stride); this.sclip = s;
   }
-  private sclip = 1.4;
+  private sclip = 1.4; private hovers = new Map<Clip, number>();
+  /** How far the standing foot of a recorded gait floats above the ground on this body (legs of other proportions), in units of the clip: the hips come down by it. */
+  private hover(c: Clip): number {
+    let h = this.hovers.get(c); if (h !== undefined) return h; h = 0; const { X, L, G, nb } = this, Q = this.T, C = this.TC, at = this.id('pelvis') * 3, ft = [this.id('foot_l') * 3 + 1, this.id('foot_r') * 3 + 1], keep = [L[at], L[at + 1], L[at + 2]], q0 = this.Q;
+    for (const s of [0, 1]) for (const u of [0.35, 0.5]) { Q.fill(0); C.fill(0); c.add(c.info.duty * u + s / 2, 1, Q, C); normalise(Q, nb); this.Q = Q; L[at] = this.pel[0] - X[0]; L[at + 1] = this.pel[1] + C[1] * this.k - X[1]; L[at + 2] = this.pel[2] - X[2]; this.fk(0, nb); h += (X[ft[s]] - this.ank) / 4; }
+    this.Q = q0; L[at] = keep[0]; L[at + 1] = keep[1]; L[at + 2] = keep[2]; void G; h = clamp(h / this.k, -0.06, 0.06); this.hovers.set(c, h); return h;
+  }
 
   update(dt: number) {
     dt = Math.min(dt, 0.1); this.time += dt; const o = this.object.position, nb = this.nb, Q = this.Q, C = this.C;
@@ -160,7 +167,7 @@ export class CharacterRig implements ICharacterRig {
     // ---- base pose
     Q.fill(0); C.fill(0); this.idleClock += dt; const idle = this.cl('idle');
     if (gw < 1) { idle.add(this.idleClock, 1 - gw, Q, C); this.variation(dt, gw); }
-    if (gw > 0) { let t = 0; for (const [, w] of this.W) t += w; for (const [n, w] of this.W) this.cl(n).add(this.phase, w / t * gw, Q, C); }
+    if (gw > 0) { let t = 0; for (const [, w] of this.W) t += w; for (const [n, w] of this.W) { const c = this.cl(n); c.add(this.phase, w / t * gw, Q, C); C[1] -= this.hover(c) * w / t * gw; } }
     normalise(Q, nb);
     // ---- airborne and full body actions
     this.air = clamp(this.air + (this.grounded ? -dt / 0.16 : dt / 0.18), 0, 1); let ground = 1 - this.air; if (this.air > 0) this.layer(this.anims.get('air'), this.time, this.air, 0);
@@ -223,12 +230,15 @@ export class CharacterRig implements ICharacterRig {
             if (f.swing && ph > d * 0.5) { f.swing = false; f.w = f.wy = 0; }
             else if (f.swing) { f.swing = false; f.x = f.tx; f.z = f.tz; f.y = f.ty; f.yaw = f.tyaw; f.nx = f.tnx; f.ny = f.tny; f.nz = f.tnz; if (ground > 0.9) this.onStep?.(f.x, f.y, f.z, s, v); }
           } else {
-            if (!f.swing) { f.swing = true; f.p0 = ph; f.w = f.wy = 0; f.y0 = f.y; f.timer = 0; }
+            const side = fx * fx > 0.3 ? rs * k : k, cx = FC[oi] * side, cz = FC[oi + 1] * rs * k, rx = o.x + Math.cos(this.heading) * cx + Math.sin(this.heading) * cz, rz = o.z - Math.sin(this.heading) * cx + Math.cos(this.heading) * cz; // where the recorded foot is now
+            if (!f.swing) { f.swing = true; f.p0 = ph; f.w = f.wy = 0; f.y0 = f.y; f.timer = 0; f.ex = f.x - rx; f.ez = f.z - rz; }
             const t = clamp((ph - f.p0) / Math.max(1e-3, 1 - f.p0), 0, 1), T = (1 - ph) * this.stride / v, h = this.heading + clamp(this.yawRate * Math.min(T, 0.35), -0.7, 0.7), hs = Math.sin(h), hc = Math.cos(h), w0 = h - this.heading;
             // the path curves with the heading during the rest of the swing
             const cs = Math.cos(w0 / 2), sn = Math.sin(w0 / 2), vx = cs * this.vx + sn * this.vz, vz = cs * this.vz - sn * this.vx, ax = FD[oi] , az = FD[oi + 1], along = (ax - m * Math.abs(ax) * Math.abs(fz)) * fx, gx = ax * k, gz = az * rs * k, _ = along;
             const X = o.x + vx * T + hc * (fx * fx > 0.3 ? gx * rs : gx) + hs * gz, Z = o.z + vz * T - hs * (fx * fx > 0.3 ? gx * rs : gx) + hc * gz; this.aim(f, X, Z, h + FD[oi + 2], o.y, v, t); void _;
             this.advance(f, t);
+            // the foot flies as recorded; what the real prints differ by fades out from the last one and in towards the next one
+            const b = sstep(0, 1, t); f.x = rx + f.ex * (1 - b) + (f.tx - X) * b; f.z = rz + f.ez * (1 - b) + (f.tz - Z) * b;
           }
         }
       }
