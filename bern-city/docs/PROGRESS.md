@@ -13,6 +13,11 @@
 | Auslieferung in Paketen | vorhanden |
 | Wirtschaft, Jobs, Kontakte, weitere Quartiere | nicht begonnen |
 
+## Gang und Frisur (2.1.2027)
+- Ursache des unnatürlichen Gangs: Auf dem Telefon lief die Figur bei vollem Steuerknüppel 1.95 m/s (Eilschritt), und der schwingende Fuss folgte einer gerechneten Bahn statt der Aufnahme. Das Knie beugte sich dabei zu spät und zu wenig (bei 1.95 m/s 46 statt 72 Grad).
+- Jetzt: 1.5 m/s Gehen, 3.5 m/s Joggen, nach 2.5 s 5.6 m/s. Der Fuss fliegt wie aufgenommen, das Becken steht auf der richtigen Höhe. `tools/character/test.mjs` vergleicht das Knie dauerhaft mit der Aufnahme (bei 1.5 m/s 69 von 71 Grad, mittlere Abweichung 3.8 Grad).
+- Frisur der Spielfigur: `tools/character/haircut.py`, Glanz entlang der Strähnen in `src/character/materials.ts`. Schwarze Flecken auf der Hose entfernt (Farbmaske).
+
 ## Überarbeitung `fixes`
 Nach einer unabhängigen Durchsicht: Rückspiegel, Bäume und Sträucher, grosser Spielplatz, Dächer, Gesichter und Kleidung der Figuren, Hände, Räder und Lack der Autos, Licht in Wohnung und Tiefgarage, Lift mit Taste E, festgefahrenes Auto, Speichern in Lift und Tram, Anzeigen auf dem Handy, Dreiecke auf dem Handy. Einzelheiten und offene Punkte: `handoff/fixes.md`, `KNOWN_ISSUES.md`.
 

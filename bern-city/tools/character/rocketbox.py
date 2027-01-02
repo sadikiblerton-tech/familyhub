@@ -85,6 +85,8 @@ def regions(P):
     c = np.power(P['tex']['body', 'color'][..., :3] / 255., 2.2); H = c.shape[0]; yy, xx = (np.mgrid[0:H, 0:H] + .5) / H; L = c @ np.array([.2126, .7152, .0722]); sat = (c.max(2) - c.min(2)) / (c.max(2) + 1e-3)
     bod = np.isin(P['mi'], np.unique(P['mi'][(P['W'][P['tr']][:, :, ID['thigh_l']] > .5).all(1)])); W = P['W']; part = lambda *n: W[:, [i for k, i in ID.items() if k.startswith(n)]].sum(1); att = np.stack([part('hand', 'thumb', 'index', 'middle', 'ring', 'pinky'), part('thigh', 'calf'), part('foot', 'ball'), P['v'][:, 1], np.ones(len(W))], 1); r = raster(P['uv'][bod], dict(a=att[P['tr'][bod]]), H)['a']; have = r[..., 4] > .5; r = dilate(r, have)
     flesh = (c[..., 0] > c[..., 2] * 2.2) & (L > .12); hands = (r[..., 0] > .5) & flesh; jean = c[..., 2] > c[..., 0]; shoe = (r[..., 2] > .5) & (r[..., 3] < .125) & ~jean; legs = (r[..., 1] + r[..., 2] > .5) & ~shoe & (r[..., 3] < 1.06) & (jean | (r[..., 3] < .7) | (sat < .2) & (yy < .425) & ((xx < .28) | (xx > .72))); shirt = ~hands & ~legs & ~shoe & (gaussian_filter((sat > .45).astype('f4'), H / 500) > .5); coat = ~hands & ~legs & ~shoe & ~shirt
+    # the trousers fill two whole islands of the texture; the leather belt with its buckle along their top keeps its own colour
+    isle = ((xx < .292) | (xx > .708)) & (yy < .425); belt = isle & (yy < .036) & (gaussian_filter(((c[..., 0] > c[..., 2] * 1.05)).astype('f4'), H / 400) > .5); legs = (legs | isle) & ~belt; hands &= ~isle; shoe &= ~isle; shirt &= ~isle; coat &= ~isle
     return hands, legs, shoe, shirt, coat
 
 
@@ -129,7 +131,10 @@ def convert(src, avatar, pid, size=1024, edit=None):
         ac = G.g['accessors'][g['primitives'][0]['attributes']['TEXCOORD_0']]; bv = G.g['bufferViews'][ac['bufferView']]; o_ = bv['byteOffset']; q = np.frombuffer(bytes(G.b[o_:o_ + bv['byteLength']]), 'f4').reshape(-1, 2).copy(); H, Wd = c.shape[:2]; X0, X1, Y0, Y1 = max(0, x0 - 2), x1 + 2, max(0, y0 - 2), y1 + 2
         q[:, 0] = (q[:, 0] % 1 * Wd - X0) / (X1 - X0); q[:, 1] = (q[:, 1] % 1 * H - Y0) / (Y1 - Y0); G.b[o_:o_ + bv['byteLength']] = q.astype('f4').tobytes()
     put('cloth', face('body'), G.material('body', rgb(T_['body', 'color']), rgb(T_['body', 'normal']), orm('body', .55, .95)))
-    if T_['opacity', 'color'] is not None:
+    if pid == 'player':
+        import haircut
+        m, im = haircut.cards(P); st['hair'] = G.mesh('hair', m, G.material('hair2', im, rough=.7, mask=.4, double=True))
+    elif T_['opacity', 'color'] is not None:
         im = T_['opacity', 'color']; im = im if im.shape[2] == 4 else np.dstack([im, np.full(im.shape[:2], 255, 'u1')]); put('hair', face('opacity'), G.material('hair2', im, rough=.7, mask=.4, double=True), ['blink'] if pid == 'player' else ())
     os.makedirs(OUT, exist_ok=True); G.save(OUT + pid + '.glb'); json.dump(dict(height=float(v[:, 1].max()), tris=st), open(OUT + pid + '.json', 'w')); print(pid, avatar, 'Groesse %.2f' % v[:, 1].max(), st, mats); return P
 

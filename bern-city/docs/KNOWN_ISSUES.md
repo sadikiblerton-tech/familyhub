@@ -40,7 +40,7 @@ Stand 2.1.2027: Hauptfassung (Ein- und Aussteigen, Figuren, Fahrzeuge, Handy, Na
 - Im Untergeschoss liegt unter einer Türe ein zu heller Streifen am Boden (falsch gebackenes Licht).
 - Regen: Nasser Belag spiegelt auf dem Telefon nur den Himmel, Pfützen wirken flach grau.
 - Nachts sind Rasen und Unterseiten von Vordächern ohne Laterne sehr dunkel.
-- Figuren sind seit dem 2.1.2027 Microsoft-Rocketbox-Figuren mit aufgenommenem Gang. Offen: nur 14 verschiedene Passanten, Haare aus wenigen flachen Strähnen, Mimik klein, Stoff bewegt sich nicht.
+- Figuren sind seit dem 2.1.2027 Microsoft-Rocketbox-Figuren mit aufgenommenem Gang. Offen: nur 14 verschiedene Passanten, Haare der Passanten aus wenigen flachen Strähnen (die Spielfigur hat seit dem 2.1.2027 eine Frisur aus 1300 einzelnen Strähnen; gegen den Himmel wirkt ihr Umriss aus der Nähe noch gezackt), Mimik klein, Stoff bewegt sich nicht.
 - Am Rand der Motorhaube und am Rücklicht flimmern aus der Nähe einzelne Bildpunkte.
 - Der blühende Strauch beim Wasserspiel aus der Telefonfassung fehlt; dort wachsen jetzt Schwertlilien wie auf dem Foto.
 - Dächer der Reihenhäuser sind graubraun. Das ist der Wert aus dem Luftbild, nicht das Ziegelrot der früheren Fassung.
