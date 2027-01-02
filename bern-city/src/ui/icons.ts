@@ -21,6 +21,7 @@ const P: Record<string, string> = {
   storm: '<path d="M7 14.500h10a3.600 3.600 0 0 0 .5-7.150A5.300 5.300 0 0 0 7.300 6 4.250 4.250 0 0 0 7 14.500zM12.500 13l-2.500 4h3.500L11 21"/>',
   fog: '<path d="M4 8h12m3 0h1M4 12h3m3 0h10M4 16h9m3 0h4"/>',
   snow: '<path d="M12 4v16M5 8l14 8M19 8 5 16m7-9.500L10 5m2 1.500L14 5m-2 12.500L10 19m2-1.500 2 1.500"/>',
+  phone: '<rect x="7" y="3" width="10" height="18" rx="2.300"/><path d="M10.500 18h3"/>', flag: '<path d="M7 21V4m0 .5c3-1.800 6 1.800 10 0v8c-4 1.800-7-1.800-10 0"/>', up: '<path d="M12 20V5m0 0-5 5m5-5 5 5"/>', map: '<path d="m4 6.500 5-2 6 2 5-2v13l-5 2-6-2-5 2zm5-2v13m6-11v13"/>', car: '<path d="M4 16v-3.500l2-5A2 2 0 0 1 7.900 6h8.200A2 2 0 0 1 18 7.500l2 5V16zm0-3.500h16M6 16v2m12-2v2M7.500 14.300h.1m8.800 0h.1"/>', tram: '<rect x="6.500" y="5.500" width="11" height="12" rx="2"/><path d="M6.500 12h11M12 5.500V3M9 3h6M9 20.500l1-3m5 3-1-3M9 15h.1m5.800 0h.1"/>', clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>', search: '<circle cx="10.800" cy="10.800" r="5.800"/><path d="m15 15 5 5"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>', shutter: '<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="5.500"/>', back: '<path d="m14 6-6 6 6 6"/>',
 };
 export const icon = (id: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[id] ?? ''}</svg>`;

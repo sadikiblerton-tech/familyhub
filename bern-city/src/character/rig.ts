@@ -69,7 +69,7 @@ export class CharacterRig implements ICharacterRig {
     // Hand frame: canonical +Z along the fingers, +Y out of the back of the hand.
     const hr = (s: Side) => {
       const h = at(`hand_${s}`), m = at(`middle_01_${s}`), ix = at(`index_01_${s}`), pk = at(`pinky_01_${s}`), f = new THREE.Vector3(X[m] - X[h], X[m + 1] - X[h + 1], X[m + 2] - X[h + 2]), len = f.length(); f.normalize();
-      const ac = new THREE.Vector3(X[ix] - X[pk], X[ix + 1] - X[pk + 1], X[ix + 2] - X[pk + 2]), up = new THREE.Vector3().crossVectors(ac, f).multiplyScalar(s === 'l' ? -1 : 1).normalize(), x = new THREE.Vector3().crossVectors(up, f).normalize(), q = new Float64Array(4);
+      const ac = new THREE.Vector3(X[ix] - X[pk], X[ix + 1] - X[pk + 1], X[ix + 2] - X[pk + 2]), up = new THREE.Vector3().crossVectors(ac, f).multiplyScalar(s === 'l' ? 1 : -1).normalize(), x = new THREE.Vector3().crossVectors(up, f).normalize(), q = new Float64Array(4);
       qcols(q, 0, x.x, x.y, x.z, up.x, up.y, up.z, f.x, f.y, f.z); return { q, grip: [0, -0.026 * this.k, len * 0.88] };
     };
     this.handRest = { l: hr('l'), r: hr('r') }; this.idleT = 7 + this.rnd() * 9; this.idleClock = this.rnd() * 8; this.heading = object.rotation.y; this.time = this.rnd() * 20;
@@ -375,6 +375,17 @@ export class CharacterRig implements ICharacterRig {
     for (const [f, k] of [['index', 1], ['middle', 1.04], ['ring', 1.06], ['pinky', 1.08]] as const) for (let j = 1; j <= 3; j++) { const i = id(`${f}_0${j}_${s}`), a = (0.10 + g * [1.12, 1.35, 0.85][j - 1]) * k; qaxis(t, 52, t[48], t[49], t[50], a); qnlerp(Q, i * 4, Q, i * 4, t, 52, w); }
     const o = id(`thumb_02_${s}`) * 3; t[56] = L[o]; t[57] = L[o + 1]; t[58] = L[o + 2]; const ln = Math.hypot(t[56], t[57], t[58]); const c = [-m * 0.8, -0.5, -0.2], x = (t[57] * c[2] - t[58] * c[1]) / ln, y = (t[58] * c[0] - t[56] * c[2]) / ln, z = (t[56] * c[1] - t[57] * c[0]) / ln;
     for (let j = 1; j <= 3; j++) { const i = id(`thumb_0${j}_${s}`); qaxis(t, 52, x, y, z, (0.1 + g * [0.35, 0.55, 0.75][j - 1])); qnlerp(Q, i * 4, Q, i * 4, t, 52, w); }
+    const wrap = sstep(.82, .9, g) * w; if (wrap > 0) this.thumbOnRim(s, wrap);
+  }
+  /** Thumb laid along the near side of a round bar in the palm (steering wheel): two-bone solution in the frame of the hand. */
+  private thumbOnRim(s: Side, w: number) {
+    const { L, Q, id } = this, R = this.handRest[s], rq = new THREE.Quaternion(R.q[0], R.q[1], R.q[2], R.q[3]), inv = rq.clone().invert(), at = (n: string) => new THREE.Vector3().fromArray(L as unknown as number[], id(`${n}_${s}`) * 3).applyQuaternion(inv);
+    const p1 = at('thumb_01'), v1 = at('thumb_02'), v2 = at('thumb_03'), side = Math.sign(p1.x) || 1, k = this.k, l1 = v1.length(), l2 = v2.length();
+    const goal = new THREE.Vector3(side * 0.034 * k, -0.021 * k, -0.013 * k).add(new THREE.Vector3(R.grip[0], R.grip[1], R.grip[2])), d = goal.clone().sub(p1), r = Math.min(d.length(), (l1 + l2) * 0.995); d.normalize();
+    const pole = new THREE.Vector3(side, -0.5, -0.6), ca = clamp((l1 * l1 + r * r - l2 * l2) / (2 * l1 * r), -1, 1); pole.addScaledVector(d, -pole.dot(d)).normalize();
+    const knee = d.clone().multiplyScalar(l1 * ca).addScaledVector(pole, l1 * Math.sqrt(1 - ca * ca)), d2 = d.clone().multiplyScalar(r).sub(knee).normalize(), d3 = new THREE.Vector3(side * 0.95, -0.02, 0.22).normalize(), turn = (a: THREE.Vector3, b: THREE.Vector3) => new THREE.Quaternion().setFromUnitVectors(a.applyQuaternion(rq).normalize(), b.applyQuaternion(rq).normalize());
+    const q1 = turn(v1, knee.clone()), q2 = turn(v2.clone(), d2.clone()), q3 = turn(v2, d3), loc = [q1, q1.clone().invert().multiply(q2), q2.clone().invert().multiply(q3)], c = new THREE.Quaternion();
+    for (let j = 0; j < 3; j++) { const i = id(`thumb_0${j + 1}_${s}`) * 4; c.set(Q[i], Q[i + 1], Q[i + 2], Q[i + 3]).slerp(loc[j], w); Q[i] = c.x; Q[i + 1] = c.y; Q[i + 2] = c.z; Q[i + 3] = c.w; }
   }
   /** Eyes lead, the head follows, the chest turns a little for large angles. */
   private gazeUpdate(dt: number, nk: number, hd: number, s3: number) {
@@ -391,9 +402,16 @@ export class CharacterRig implements ICharacterRig {
     const p = this.bones[this.id('pelvis')]; p.position.set(this.out[0] - this.L[0], this.out[1] - this.L[1], this.out[2] - this.L[2]);
     // blinking: every two to six seconds, sometimes twice
     this.blinkT -= dt; if (this.blinkT < 0 && this.blinkP < 0) { this.blinkP = 0; this.blinkT = this.rnd() < 0.15 ? 0.3 : 2 + this.rnd() * 4.5; } let b = 0; if (this.blinkP >= 0) { this.blinkP += dt; const x = this.blinkP; b = x < 0.07 ? x / 0.07 : x < 0.10 ? 1 : 1 - (x - 0.10) / 0.15; if (x > 0.25) { this.blinkP = -1; b = 0; } }
-    b = Math.max(b, this.expr.blink ?? 0, clamp(this.gaze.ep * 0.8, 0, 0.35)); if (this.teeth) this.teeth.visible = (this.expr.mouthOpen ?? 0) > 0.06 || (this.expr.smile ?? 0) > 0.35; // closed lips: nothing may shine through
+    b = Math.max(b, this.expr.blink ?? 0, clamp(0.13 + this.gaze.ep * 0.7, 0.05, 0.38)); // relaxed lids cover the top of the iris
+    if (this.teeth) this.teeth.visible = (this.expr.mouthOpen ?? 0) > 0.06 || (this.expr.smile ?? 0) > 0.35; // closed lips: nothing may shine through
     for (const { m, i } of this.morphs) { const w = m.morphTargetInfluences!; for (const n in i) w[i[n]] = n === 'blink' ? b : n === 'mouthOpen' ? (this.expr[n] ?? 0) - 0.10 * (1 - Math.min(1, (this.expr[n] ?? 0) * 4)) : (this.expr[n] ?? 0) + (REST_FACE[n] ?? 0); }
   }
+  /** World position of the grip point in the palm after the last update, the point that `setHand` brings onto its target. */
+  grip(side: Side, out = new THREE.Vector3()): THREE.Vector3 { const R = this.handRest[side], t = this.t3, h = this.id(`hand_${side}`); qmul(t, 60, this.G, h * 4, R.q, 0); qrot(t, 56, t, 60, 0, R.grip[1], R.grip[2]); return out.set(this.X[h * 3] + t[56], this.X[h * 3 + 1] + t[57], this.X[h * 3 + 2] + t[58]).applyMatrix4(this.object.matrixWorld); }
+  /** World position of the sole under the ball of the foot, the point that `setFoot` brings onto its target. */
+  solePoint(side: Side, out = new THREE.Vector3()): THREE.Vector3 { const t = this.t3, f = this.id(`foot_${side}`); qrot(t, 56, this.G, f * 4, 0, -this.ank, this.ballZ); return out.set(this.X[f * 3] + t[56], this.X[f * 3 + 1] + t[57], this.X[f * 3 + 2] + t[58]).applyMatrix4(this.object.matrixWorld); }
+  /** World orientation of a bone relative to its rest pose. */
+  turn(name: string, out = new THREE.Quaternion()): THREE.Quaternion { const i = this.id(name) * 4, G = this.G; return out.set(G[i], G[i + 1], G[i + 2], G[i + 3]).premultiply(this.rootQ); }
   /** World position of a joint after the last update (tests, effects). */
   joint(name: string, out = new THREE.Vector3()): THREE.Vector3 { const i = this.id(name) * 3; return out.set(this.X[i], this.X[i + 1], this.X[i + 2]).applyMatrix4(this.object.matrixWorld); }
   dispose() { for (const l of [this.full, this.upper]) { for (const a of l) this.end(a); l.length = 0; } }

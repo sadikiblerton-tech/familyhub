@@ -54,7 +54,7 @@ export class Precipitation {
       vertexShader: HEIGHT + /* glsl */`
 attribute vec4 seed; uniform float uT, uSnow; uniform vec3 uCam, uRel, uOff; varying vec2 vQ; varying float vA;
 void main() {
-	vec3 box = vec3( 26.0, 15.0, 26.0 );
+	vec3 box = uSnow > 0.5 ? vec3( 17.0, 11.0, 17.0 ) : vec3( 19.0, 12.0, 19.0 );
 	float sp = mix( 0.85 + 0.3 * seed.w, 0.7 + 0.6 * seed.w, uSnow );
 	vec3 w = fract( seed.xyz + ( uOff * vec3( 1.0, sp, 1.0 ) - uCam ) / box ) - 0.5;
 	vec3 c = uCam + w * box;
@@ -63,17 +63,17 @@ void main() {
 	float open = step( groundH( c.xz ), c.y );
 	vec3 rel = uRel * vec3( 1.0, sp, 1.0 ), ax = normalize( rel ), side = normalize( cross( ax, d ) );
 	vQ = vec2( position.x, position.y * 2.0 - 1.0 );
-	// Streak length is the path during a 1/45 s exposure; width never drops below about one pixel.
-	float wd = mix( max( 0.0012, l * 0.0011 ), 0.008 + 0.008 * seed.x, uSnow );
+	// Streak length is the path during a 1/70 s exposure; width never drops below about one pixel.
+	float wd = mix( max( 0.0008, l * 0.00085 ), 0.008 + 0.011 * seed.x * seed.x, uSnow );
 	vec3 p;
 	if ( uSnow > 0.5 ) { vec3 r = normalize( cross( vec3( 0.0, 1.0, 0.0 ), d ) ), u = normalize( cross( d, r ) ); float s = wd * ( 1.0 + l * 0.05 ); p = c + r * position.x * s + u * vQ.y * s + ax * vQ.y * length( rel ) * 0.004; }
-	else p = c + side * position.x * wd + rel * 0.022 * position.y;
-	vA = open * smoothstep( 0.5, 1.6, l ) * ( 1.0 - smoothstep( 9.0, 13.0, l ) ) * mix( 0.0014 / wd, 1.0, uSnow );
+	else p = c + side * position.x * wd + rel * ( 0.011 + 0.007 * seed.x ) * position.y;
+	vA = open * smoothstep( 0.5, 1.6, l ) * ( 1.0 - smoothstep( 6.5, 9.4, l ) ) * mix( 0.0012 / wd, 1.0, uSnow );
 	gl_Position = projectionMatrix * viewMatrix * vec4( p, 1.0 );
 	if ( open < 0.5 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
 }`,
       fragmentShader: /* glsl */`uniform vec3 uCol; uniform float uSnow; varying vec2 vQ; varying float vA;
-void main() { float a = uSnow > 0.5 ? smoothstep( 1.0, 0.25, length( vQ ) ) * 0.85 : max( 0.0, 1.0 - vQ.x * vQ.x ) * max( 0.0, 1.0 - vQ.y * vQ.y ) * 0.42; gl_FragColor = vec4( uCol * mix( 1.25, 1.0, uSnow ), a * vA ); }` }));
+void main() { float a = uSnow > 0.5 ? smoothstep( 1.0, 0.25, length( vQ ) ) * 0.95 : max( 0.0, 1.0 - vQ.x * vQ.x ) * max( 0.0, 1.0 - vQ.y * vQ.y ) * 0.55; gl_FragColor = vec4( uCol * mix( 1.3, 1.25, uSnow ), a * vA ); }` }));
     this.splash = new THREE.Mesh(inst(this.ns), new THREE.ShaderMaterial({ ...common,
       vertexShader: HEIGHT + /* glsl */`
 attribute vec4 seed; uniform float uT; uniform vec3 uCam; varying vec2 vQ; varying float vL, vA;

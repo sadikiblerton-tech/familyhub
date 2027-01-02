@@ -172,8 +172,8 @@ export class Environment implements IEnvironment {
     for (const n of Object.keys(T)) q[n] += ((T as unknown as Record<string, number>)[n] - q[n]) * k;
     this.rain = this.p.rain < 0.02 ? 0 : this.p.rain; this.snowfall = this.p.snowfall < 0.02 ? 0 : this.p.snowfall;
     const dry = (0.25 + Math.min(1, this.light.sunE / 15)) / 260;
-    this.wetness = THREE.MathUtils.clamp(this.wetness + dt * (this.rain ? this.rain / 45 : this.weather === 'fog' ? (this.wetness < 0.15 ? 0.002 : 0) : -dry), 0, 1);
-    this.snow = THREE.MathUtils.clamp(this.snow + dt * (this.snowfall ? this.snowfall / 90 : this.rain ? -1 / 90 : -dry * 0.4), 0, 1);
+    this.wetness = THREE.MathUtils.clamp(this.wetness + dt * (this.rain ? this.rain / 16 : this.weather === 'fog' ? (this.wetness < 0.15 ? 0.002 : 0) : -dry), 0, 1);
+    this.snow = THREE.MathUtils.clamp(this.snow + dt * (this.snowfall ? this.snowfall / 35 : this.rain ? -1 / 90 : -dry * 0.4), 0, 1);
     const gust = 0.75 + 0.25 * Math.sin(this.t * 0.31) + 0.15 * Math.sin(this.t * 1.7 + 2);
     this.wind.set(0.94, 0.34).multiplyScalar(this.p.wind * gust);
     // Passing clouds cover the sun for a while in changeable weather.
@@ -200,12 +200,17 @@ export class Environment implements IEnvironment {
     cam.position.toArray(B, 24);
     this.writeVolumes(cam.position);
     if (this.wetness > 0.002 || this.snow > 0.002 || this.rain > 0 || this.snowfall > 0) this.height.update(this.ctx.scene, cam.position, dt);
-    this.csm.update(cam, this.lightDir, this.light.sunE);
+    // Closed rooms under ground hide the buildings above them, and with those the shadow that keeps the sun out.
+    const shut = !!(this.ctx.systems.get('world') as unknown as { covered?: boolean } | undefined)?.covered;
+    if (shut !== this.shut) { this.shut = shut; for (const l of this.csm.lights) l.intensity = shut ? 0 : 1; if (!shut) this.csm.invalidate(); }
+    if (shut) for (const l of this.csm.lights) l.intensity = 0;
+    this.csm.update(cam, this.lightDir, shut ? 0 : this.light.sunE);
     const c = this.tmp.copy(this.fogColor).lerp(this.light.sky, 0.0).multiplyScalar(1.15);
     this.precip.update(dt, cam.position, this.rain, this.snowfall, this.wind, c);
   }
   private tmp = new THREE.Color();
 
+  private shut = false;
   private writeVolumes(p: THREE.Vector3) {
     // The nearest volumes win when more exist than the shader supports.
     const d = (v: IndoorVolume) => Math.hypot(Math.max(0, Math.abs(p.x - v.center[0]) - v.half[0]), Math.max(0, Math.abs(p.y - v.center[1]) - v.half[1]), Math.max(0, Math.abs(p.z - v.center[2]) - v.half[2]));

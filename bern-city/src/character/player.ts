@@ -20,6 +20,10 @@ export class PlayerController implements ISystem {
   /** Reduces the maximum speed (carrying, interiors). */
   speedLimit = Infinity; subject!: CameraSubject;
   /** Scripted walking: world target; resolves through `walkTo`. */
+  /** Called every frame before the rig is solved while an interaction owns the body (vehicle entry, driving); cars have already been moved for this frame. */
+  puppet: ((dt: number) => void) | null = null;
+  /** First-person head hiding for other owners of the camera (cockpit view). */
+  hideHead = false;
   private goal: { p: THREE.Vector3; speed: number; heading?: number; stop: number; done: (ok: boolean) => void; t: number } | null = null;
   private ctx!: GameContext; private phys!: Physics; private ctl!: RAPIER.KinematicCharacterController; private prev = new THREE.Vector3(); private prevH = 0; private vy = 0; private air = 0; private coyote = 0; private jumpT = -1; private smoothY = NaN; private slope = 0; private stamina = 1; private want = new THREE.Vector3(); private v = new THREE.Vector3(); private lastInput = 9;
   constructor(private lib: () => CharacterLibrary) {}
@@ -29,7 +33,8 @@ export class PlayerController implements ISystem {
     const P = this.phys, K = P.R; this.body = P.world.createRigidBody(K.RigidBodyDesc.kinematicPositionBased().setTranslation(0, CENTER, 0)); this.collider = P.world.createCollider(K.ColliderDesc.capsule(H, R).setCollisionGroups(groups(GROUP.PLAYER)), this.body);
     const c = this.ctl = P.world.createCharacterController(0.02); c.enableAutostep(0.34, 0.14, false); c.enableSnapToGround(0.32); c.setMaxSlopeClimbAngle(0.87); c.setMinSlopeSlideAngle(0.95); c.setApplyImpulsesToDynamicBodies(true); c.setCharacterMass(75);
     this.rig.onStep = (x, y, z, _s, v) => { const g = P.groundAt(x, z, y + 0.3, 1); this.surface = g?.surface ?? this.surface; ctx.audio.play('footstep_' + this.surface, new THREE.Vector3(x, y, z), clamp(0.25 + v * 0.14, 0.2, 1), 0.94 + 0.12 * Math.random()); };
-    this.subject = { kind: 'foot', height: this.rig.height, body: this.body, position: (o) => o.copy(this.rig.object.position), heading: () => this.heading, velocity: (o) => o.copy(this.velocity) };
+    this.subject = { kind: 'foot', height: this.rig.height, body: this.body, position: (o) => { o.copy(this.rig.object.position); if (this.hidden) { o.x += Math.sin(this.heading) * 0.13; o.z += Math.cos(this.heading) * 0.13; } return o; }, // the eyes sit in front of the neck
+      heading: () => this.heading, velocity: (o) => o.copy(this.velocity) };
     const g = P.groundAt(0, 0, 400, 900); this.teleport(new THREE.Vector3(0, g?.y ?? 0, 0), 0); this.camera?.setSubject(this.subject, 0); progress?.(1, 'Spielfigur');
   }
   private get camera() { return this.ctx.systems.get('camera') as CameraSystem | undefined; }
@@ -93,7 +98,7 @@ export class PlayerController implements ISystem {
       if (!(Math.abs(y - this.smoothY) < 1)) this.smoothY = y; this.smoothY = this.grounded ? damp(this.smoothY, y, 0.075, dt) : y + (this.smoothY - y) * Math.exp(-dt / 0.05); o.position.y = this.smoothY;
       this.v.copy(this.velocity); this.v.y = this.vy; this.rig.locomotion({ velocity: this.v, heading: this.prevH + wrap(this.heading - this.prevH) * a, grounded: this.grounded, crouch: this.crouching, slope: Math.abs(this.slope) > 0.22 ? this.slope : 0 }, dt);
     }
-    this.rig.update(dt); const first = this.camera?.mode === 'first' && this.camera.subject === this.subject && !this.camera.shotActive && !this.camera.free; if (first !== this.hidden) { this.hidden = first; o.traverse((m) => { if (/^(skin|eyes|teeth|hair)/.test(m.name) && (m as THREE.Mesh).isMesh) m.visible = !first; }); }
+    if (!this.enabled) this.puppet?.(dt); this.rig.update(dt); const first = this.hideHead || this.camera?.mode === 'first' && this.camera.subject === this.subject && !this.camera.shotActive && !this.camera.free; if (first !== this.hidden) { this.hidden = first; this.rig.bone('neck_01').scale.setScalar(first ? 0.001 : 1); o.getObjectByName('hair')!.visible = !first; /* the head shrinks into the collar; hands and clothes stay visible */ }
   }
   private hidden = false;
   serialize() { return { p: this.rig.object.position.toArray(), h: this.heading }; }

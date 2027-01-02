@@ -25,7 +25,9 @@ export class Ui implements IUi {
   playerPos: ((out: THREE.Vector3) => THREE.Vector3) | null = null;
   private photoPrev = { ts: 0, mode: 'foot' as const }; private p = new THREE.Vector3(); private autofocus = true;
 
-  constructor(private game: Game) {
+  /** Another full-screen element (phone) that takes the back key first. */
+  overlay: { open(): boolean; back(): void } | null = null;
+  constructor(readonly game: Game) {
     const r = this.root; r.id = 'ui'; r.classList.toggle('touch', game.input.isTouch);
     this.elMini.append(this.mini); this.elPrompt.hidden = this.elSub.hidden = this.elGoal.hidden = this.elCar.hidden = this.reticle.hidden = true;
     this.elSub.setAttribute('aria-live', 'polite'); this.elToast.setAttribute('role', 'status');
@@ -64,8 +66,8 @@ export class Ui implements IUi {
 
   update(dt: number) {
     const g = this.game, inp = g.input, env = g.env;
-    if (inp.pressed('pause') && !this.photoEl) { inp.consume('pause'); if (this.mapEl) this.toggleMap(); else if (this.listEl) this.closeMenu(); else this.togglePause(); }
-    if (inp.pressed('map') && !this.panel && !this.photoEl && !this.listEl) this.toggleMap();
+    if (inp.pressed('pause') && !this.photoEl) { inp.consume('pause'); if (this.overlay?.open()) this.overlay.back(); else if (this.mapEl) this.toggleMap(); else if (this.listEl) this.closeMenu(); else this.togglePause(); }
+    if (inp.pressed('map') && !this.overlay?.open() && !this.panel && !this.photoEl && !this.listEl) this.toggleMap();
     if (inp.pressed('photo') && !this.panel && !this.mapEl) { inp.consume('photo'); this.togglePhoto(); } else if (this.photoEl && inp.pressed('pause')) { inp.consume('pause'); this.togglePhoto(); }
     const t = `${clock(env.hour)}|${env.weather === 'clear' && env.night > 0.5 ? 'night' : env.weather}`;
     if (t !== this.clockS) { this.clockS = t; const [a, b] = t.split('|'); this.elClock.innerHTML = `${icon(b)}<span>${a}</span>`; this.elClock.title = W_NAME[env.weather]; }
@@ -86,7 +88,7 @@ export class Ui implements IUi {
       const h = s ? s.heading() : g.camera.yaw;
       for (const i of this.inter.values()) {
         const dx = i.position.x - this.p.x, dz = i.position.z - this.p.z, d = Math.hypot(dx, dz);
-        if (d > i.radius || Math.abs(i.position.y - this.p.y) > 2.6 || (i.enabled && !i.enabled())) continue;
+        if (d > i.radius || i.position.y - this.p.y < -1.2 || i.position.y - this.p.y > 1.8 /* own storey only: floors are 2.7 m apart */ || (i.enabled && !i.enabled())) continue;
         const face = d > 0.3 ? (dx * Math.sin(h) + dz * Math.cos(h)) / d : 1, sc = d - face * 0.6 - (i.priority ?? 0) * 10 - (i === this.current ? 0.2 : 0);
         if (sc < bs) { bs = sc; best = i; }
       }

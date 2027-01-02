@@ -18,6 +18,8 @@ export const U = {
 export interface ProbeSet { uBoxMin: { value: THREE.Vector3 }; uBoxMax: { value: THREE.Vector3 }; uProbe: { value: THREE.Vector3 }; uHasProbe: { value: number } }
 export const probeSet = (): ProbeSet => ({ uBoxMin: { value: new THREE.Vector3(-1, -1, -1) }, uBoxMax: { value: new THREE.Vector3(1, 1, 1) }, uProbe: { value: new THREE.Vector3() }, uHasProbe: { value: 0 } });
 
+// encoding range of the lightmaps (SC in tools/interior/lm.py); the lamp value is relative to the factor 4 in uLamp
+const LMS = [{ value: new THREE.Vector3(0.25, 0.4, 0.5) }, { value: new THREE.Vector3(1, 0.4, 1) }];
 const VERT = /* glsl */`
 attribute vec4 _tint; attribute vec4 _pbr;
 uniform float uLamp[ 16 ]; uniform float uEmit[ 17 ];
@@ -41,13 +43,13 @@ const FRAG = /* glsl */`
 uniform vec3 uSkyE; uniform vec3 uSunE; uniform mat3 uRot; uniform vec3 uOrg; uniform vec3 uBoxMin; uniform vec3 uBoxMax; uniform vec3 uProbe; uniform float uHasProbe;
 varying vec3 vTint; varying vec3 vPbr; varying float vLampK; varying vec3 vWp;
 #ifdef INT_LM
-	varying vec2 vLm; uniform sampler2D uLmA; uniform sampler2D uLmB; uniform sampler2D uLmC;
+	varying vec2 vLm; uniform sampler2D uLmA; uniform sampler2D uLmB; uniform sampler2D uLmC; uniform vec3 uLmS;
 #else
 	varying vec3 vSky; varying vec3 vSun; varying vec3 vLampL;
 #endif
 vec3 intLight() {
 	#ifdef INT_LM
-		vec3 a = texture2D( uLmA, vLm ).rgb, b = texture2D( uLmB, vLm ).rgb, c = texture2D( uLmC, vLm ).rgb; a *= a; b *= b; c *= c;
+		vec3 a = texture2D( uLmA, vLm ).rgb, b = texture2D( uLmB, vLm ).rgb, c = texture2D( uLmC, vLm ).rgb; a *= a * uLmS.x; b *= b * uLmS.y; c *= c * uLmS.z;
 	#else
 		vec3 a = vSky, b = vSun, c = vLampL;
 	#endif
@@ -70,13 +72,15 @@ vec3 inE = intLight();
 		vec3 t1 = ( uBoxMax - lp ) / ld, t2 = ( uBoxMin - lp ) / ld, tm = max( t1, t2 ); float t = min( min( tm.x, tm.y ), tm.z );
 		if ( t > 0.0 && t < 30.0 ) sd = normalize( ( lp + ld * t - uProbe ) * uRot );
 	}
-	vec3 rl = textureCubeUV( envMap, sd, material.roughness ).rgb; float ref = PI * dot( textureCubeUV( envMap, wn, 1.0 ).rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+	vec3 rl = textureLod( envMap, envMapRotation * sd, roughnessToMip( material.roughness ) ).rgb; float ref = PI * dot( textureLod( envMap, envMapRotation * wn, ENVMAP_MAX_LOD ).rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
 	float k = clamp( dot( inE, vec3( 0.2126, 0.7152, 0.0722 ) ) / max( ref, 1e-3 ), 0.0, mix( 1.25, 2.0, material.roughness ) );
 	radiance += rl * mix( k, min( 1.0, k * 1.6 ), 1.0 - material.roughness );
 }
 #endif
 `;
 
+/** Zones without any opening to the sky. */
+const NO_SUN = new Set(['garage', 'lift', 'base']);
 export class InteriorMaterials {
   private cache = new Map<string, THREE.Material>(); private tex = new Map<string, THREE.Texture>();
   constructor(private assets: IAssets, private base = 'models/interior/') {}
@@ -91,12 +95,12 @@ export class InteriorMaterials {
   /** Material for a GLB material name such as `oak` or `lm0_plaster`; `zone` separates the reflection probes. */
   get(name: string, zone: string, probe: ProbeSet): THREE.Material {
     const key = zone + '|' + name; let m = this.cache.get(key); if (m) return m;
-    const lm = /^lm([01])_(.*)$/.exec(name), kind = lm ? lm[2] : name; m = this.make(kind, lm ? +lm[1] : -1, probe); m.name = name; this.cache.set(key, m); return m;
+    const lm = /^lm([01])_(.*)$/.exec(name), kind = lm ? lm[2] : name; m = this.make(kind, lm ? +lm[1] : -1, probe, zone); m.name = name; this.cache.set(key, m); return m;
   }
   /** All lit materials of a zone, used to assign the probe texture. */
   of(zone: string) { return [...this.cache].filter(([k]) => k.startsWith(zone + '|')).map(([, m]) => m as THREE.MeshStandardMaterial); }
 
-  private make(kind: string, atlas: number, probe: ProbeSet): THREE.Material {
+  private make(kind: string, atlas: number, probe: ProbeSet, zone: string): THREE.Material {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.6, metalness: 0 }); m.shadowSide = THREE.DoubleSide; const s = TEX[kind];
     if (s !== undefined) { m.map = this.tex.get(kind + '_c') ?? null; m.normalMap = this.tex.get(kind + '_n') ?? null; m.normalScale.setScalar(s); m.roughnessMap = m.metalnessMap = this.tex.get(kind + '_o') ?? null; m.roughness = m.metalness = 1; }
     if (kind === 'print' || kind === 'decal') m.map = this.tex.get('print') ?? null;
@@ -106,8 +110,8 @@ export class InteriorMaterials {
     if (kind === 'frost') { m.transparent = true; m.opacity = 0.72; }
     if (kind === 'decal') { m.transparent = true; m.depthWrite = false; m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; }
     const plain = s === undefined; if (atlas >= 0) m.defines = { ...m.defines, INT_LM: '' };
-    const lms = atlas === 0 ? { uLmA: U.uLm0a, uLmB: U.uLm0b, uLmC: U.uLm0c } : atlas === 1 ? { uLmA: U.uLm1a, uLmB: U.uLm1b, uLmC: U.uLm1c } : {};
-    m.customProgramCacheKey = () => `int:${kind === 'print' || kind === 'decal' || kind === 'emit' || kind === 'glass' || kind === 'sheer' || kind === 'mirror' || kind === 'leaf' ? kind : plain ? 'plain' : 'tex'}:${atlas >= 0}`;
+    const lms = atlas === 0 ? { uLmS: LMS[0], uLmA: U.uLm0a, uLmB: U.uLm0b, uLmC: U.uLm0c } : atlas === 1 ? { uLmS: LMS[1], uLmA: U.uLm1a, uLmB: U.uLm1b, uLmC: U.uLm1c } : {};
+    m.customProgramCacheKey = () => `int:${kind === 'print' || kind === 'decal' || kind === 'emit' || kind === 'glass' || kind === 'sheer' || kind === 'mirror' || kind === 'leaf' ? kind : plain ? 'plain' : 'tex'}:${atlas >= 0}:${NO_SUN.has(zone)}`;
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, { uSkyE: U.uSkyE, uSunE: U.uSunE, uLamp: U.uLamp, uEmit: U.uEmit, uRot: U.uRot, uOrg: U.uOrg }, lms, probe);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT).replace('#include <project_vertex>', '#include <project_vertex>\n' + VERT_MAIN);
@@ -120,6 +124,7 @@ export class InteriorMaterials {
       if (kind === 'sheer') col += ' { vec3 vd = normalize( vViewPosition ); float c = abs( dot( vd, normalize( vNormal ) ) ); diffuseColor.a = mix( 0.94, 0.62, c ); }';
       f = f.replace('#include <map_fragment>', '#include <map_fragment>\n' + col);
       if (plain) f = f.replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${kind === 'mirror' ? '0.02' : 'vPbr.x'};`).replace('#include <metalnessmap_fragment>', `float metalnessFactor = ${kind === 'mirror' ? '1.0' : 'vPbr.y'};`);
+      if (NO_SUN.has(zone)) f = f.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('directLight.color *= bernSunShadow();', 'directLight.color *= 0.0;'));
       if (kind === 'sheer' || kind === 'leaf') f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 	#if NUM_DIR_LIGHTS > 0 && defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
 	{ // light that passes through the thin surface

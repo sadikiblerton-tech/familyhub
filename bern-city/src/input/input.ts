@@ -40,7 +40,7 @@ export class Input implements IInput {
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.touch.release(); });
     canvas.addEventListener('mousedown', () => { if (!this.isTouch && (this.mode === 'foot' || this.mode === 'drive') && !this.locked) this.lock(); });
-    document.addEventListener('pointerlockchange', () => { const was = this.locked; this.locked = document.pointerLockElement === canvas; if (was && !this.locked && (this.mode === 'foot' || this.mode === 'drive')) this.latch('pause'); });
+    document.addEventListener('pointerlockchange', () => { const was = this.locked, own = this.letGo; this.letGo = false; this.locked = document.pointerLockElement === canvas; if (was && !this.locked && !own && (this.mode === 'foot' || this.mode === 'drive')) this.latch('pause'); });
     addEventListener('mousemove', (e) => { if (this.locked || (e.buttons & 1 && !this.isTouch && this.freeDrag && e.target === canvas)) { if (Math.abs(e.movementX) < 300) { this.mouse.dx += e.movementX; this.mouse.dy += e.movementY; } } });
     canvas.addEventListener('wheel', (e) => { this.zoom += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -49,7 +49,9 @@ export class Input implements IInput {
   /** Allows looking with a pressed mouse button while the pointer stays free (photo mode). */
   freeDrag = false;
   lock() { try { void (this.canvas.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => undefined); } catch { /* not allowed */ } }
-  unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
+  unlock() { if (document.pointerLockElement) { this.letGo = true; document.exitPointerLock(); } }
+  /** The game released the pointer itself (phone, menu): the event that follows is not the Escape key of the player. */
+  private letGo = false;
   keyOf(a: Action): string { return settings.value.keys[a] ?? ACTIONS.find((x) => x.id === a)!.keys; }
   latch(a: Action) { this.latchFrame.add(a); this.latchFixed.add(a); }
 
@@ -101,7 +103,7 @@ export class Input implements IInput {
   }
   held(a: Action) { return (this.mode === 'foot' || this.mode === 'drive' || this.freeDrag) && this.down.has(a); }
   /** True for exactly one update and one fixed step after the press. Pause, map and photo also work in menus. */
-  pressed(a: Action) { if ((this.mode === 'menu' || this.mode === 'cutscene') && !['pause', 'map', 'photo', 'interact', 'camera'].includes(a)) return false; return (this.inFixed ? this.latchFixed : this.latchFrame).has(a); }
+  pressed(a: Action) { if ((this.mode === 'menu' || this.mode === 'cutscene') && !['pause', 'map', 'photo', 'interact', 'camera', 'phone'].includes(a)) return false; return (this.inFixed ? this.latchFixed : this.latchFrame).has(a); }
   /** Raw keys for photo mode flight. */
   raw(code: string) { return this.keys.has(code); }
   /** Movement axis that ignores the mode (photo mode). */

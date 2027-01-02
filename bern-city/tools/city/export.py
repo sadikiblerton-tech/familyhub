@@ -58,7 +58,6 @@ def main():
                 ns.append((n, (P, N, UV, C, Da, I), None))
         write_glb(RAW + f'tile_{i}_{j}.glb', ns); idx.append([i, j])
     json.dump(dict(size=256, x0=-540, z0=-520, tiles=idx), open(ROOT + '/public/models/props/tiles.json', 'w'))
-    write_glb(RAW + 'siteglass.glb', [('siteglass', G, None)])
-    json.dump(dict(walls=np.round(WALLS, 2).tolist(), decks=np.round(DECKS, 3).tolist(), access=[{k: (round(float(v), 3) if isinstance(v, (float, np.floating)) else v) for k, v in a.items()} for a in ACCESS], sleepers=np.round(sl, 2).tolist()), open(ROOT + '/public/models/props/physics.json', 'w'), separators=(',', ':')); json.dump(SITE, open(ROOT + '/public/models/props/site.json', 'w'), indent=1)
+    json.dump(dict(walls=np.round(WALLS, 2).tolist(), decks=np.round(DECKS, 3).tolist(), access=[{k: (round(float(v), 3) if isinstance(v, (float, np.floating)) else v) for k, v in a.items()} for a in ACCESS], sleepers=np.round(sl, 2).tolist()), open(ROOT + '/public/models/props/physics.json', 'w'), separators=(',', ':'))
     print('tiles', len(idx), round(time.time() - t, 1), 's')
 if __name__ == '__main__': main()

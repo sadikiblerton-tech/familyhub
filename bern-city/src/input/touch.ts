@@ -28,7 +28,7 @@ export class TouchControls {
     b('gas', 'Gas', 'drive'); b('brake', 'Bremse', 'drive'); b('handbrake', 'Handbremse', 'drive', 'handbrake');
     b('blinkL', 'Blinker links', 'drive', 'blinkL', false); b('blinkR', 'Blinker rechts', 'drive', 'blinkR', false); b('lights', 'Licht', 'drive', 'lights', false); b('horn', 'Hupe', 'drive', 'horn');
     b('steerL', 'Links lenken', 'drive'); b('steerR', 'Rechts lenken', 'drive');
-    b('camera', 'Kamera wechseln', 'foot drive', 'camera', false); b('pause', 'Pause', 'foot drive', 'pause', false);
+    b('camera', 'Kamera wechseln', 'foot drive', 'camera', false); b('pause', 'Pause', 'foot drive', 'pause', false); b('phone', 'Handy', 'foot drive', 'phone', false);
     this.slider.className = 'slider'; this.sliderKnob.className = 'sknob'; this.sliderKnob.innerHTML = icon('wheel'); this.slider.append(this.sliderKnob); r.append(this.slider);
     for (const x of this.btns) this.bind(x);
     this.bindSlider(); this.bindArea();

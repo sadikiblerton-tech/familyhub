@@ -4,14 +4,14 @@ import { GROUP, type GameContext, type Surface } from '../core/types';
 import { groups } from '../physics/physics';
 import type RAPIER from '@dimforge/rapier3d-compat';
 
-interface Tile { i: number; j: number; state: 0 | 1 | 2; group?: THREE.Group; colliders: RAPIER.Collider[]; meshes: THREE.Mesh[] }
+interface Tile { i: number; j: number; state: 0 | 1 | 2; group?: THREE.Group; colliders: RAPIER.Collider[]; meshes: THREE.Mesh[]; pairs: [THREE.Mesh, THREE.Mesh, THREE.Box3][] }
 interface Index { size: number; x0: number; z0: number; tiles: [number, number][] }
 const SURF: Record<number, Surface> = { 0: 'concrete', 1: 'concrete', 2: 'concrete', 3: 'concrete', 4: 'water', 8: 'asphalt', 9: 'asphalt', 10: 'sidewalk', 11: 'cobble', 12: 'cobble', 13: 'gravel', 14: 'gravel', 15: 'grass', 16: 'grass', 17: 'wood', 20: 'grass' };
 
 export class Tiles {
   group = new THREE.Group(); tiles: Tile[] = []; private idx!: Index; radius = 1200; loading = 0;
   constructor(private ctx: GameContext, private mats: { ground: THREE.Material; decal: THREE.Material; build: THREE.Material; rail: THREE.Material }) { this.group.name = 'city_tiles'; }
-  async init() { this.idx = await this.ctx.assets.json<Index>('models/props/tiles.json'); this.tiles = this.idx.tiles.map(([i, j]) => ({ i, j, state: 0, colliders: [], meshes: [] })); }
+  async init() { this.idx = await this.ctx.assets.json<Index>('models/props/tiles.json'); this.tiles = this.idx.tiles.map(([i, j]) => ({ i, j, state: 0, colliders: [], meshes: [], pairs: [] })); }
   dist(t: Tile, p: THREE.Vector3) { const s = this.idx.size, x = this.idx.x0 + t.i * s, z = this.idx.z0 + t.j * s; return Math.hypot(Math.max(x - p.x, 0, p.x - x - s), Math.max(z - p.z, 0, p.z - z - s)); }
   /** Loads the nearest missing tile, drops far ones. */
   async step(p: THREE.Vector3, parallel = 1): Promise<void> {
@@ -20,6 +20,8 @@ export class Tiles {
     for (const t of this.tiles) if (t.state === 2 && this.dist(t, p) > this.radius * 1.35) this.drop(t);
     await Promise.all(jobs);
   }
+  /** Ground beyond 70 m uses the simplified mesh (with 10 m hysteresis). */
+  lod(p: THREE.Vector3) { const near = this.ctx.quality.key === 'performance' ? 40 : 60; for (const t of this.tiles) for (const [hi, lo, b] of t.pairs) { const d = b.distanceToPoint(p), far = d > (lo.visible ? near : near + 10); hi.visible = !far; lo.visible = far; } }
   ready(p: THREE.Vector3, r: number) { return this.tiles.every((t) => t.state === 2 || this.dist(t, p) > r); }
   private async load(t: Tile) {
     t.state = 1; this.loading++;
@@ -29,9 +31,11 @@ export class Tiles {
       const group = new THREE.Group(); group.name = `tile_${t.i}_${t.j}`;
       for (const m of meshes) {
         const geo = m.geometry, kind = (m.name || m.parent?.name || '').split('_')[0];
-        const n = new THREE.Mesh(geo, kind === 'ground' ? this.mats.ground : kind === 'decal' ? this.mats.decal : this.mats.build); n.matrix.copy(m.matrixWorld); n.matrixAutoUpdate = false; n.name = m.name || kind; n.receiveShadow = true; n.castShadow = kind === 'build' || kind === 'extra' || kind === 'ground'; if (kind === 'decal') { n.renderOrder = 1; n.userData.noHeight = true; } group.add(n); t.meshes.push(n);
+        const n = new THREE.Mesh(geo, kind.startsWith('ground') ? this.mats.ground : kind === 'decal' ? this.mats.decal : this.mats.build); n.matrix.copy(m.matrixWorld); n.matrixAutoUpdate = false; n.name = m.name || kind; n.receiveShadow = true; n.castShadow = kind === 'build' || kind === 'extra'; if (kind === 'decal') { n.renderOrder = 1; n.userData.noHeight = true; } if (kind === 'groundlow') { n.userData.noHeight = true; n.visible = false; } group.add(n); t.meshes.push(n);
         if (kind === 'ground') { this.groundColliders(n, t); await new Promise((r) => setTimeout(r)); }
       }
+      for (const n of t.meshes) n.updateMatrixWorld(true);
+      for (const n of t.meshes) if (n.name.startsWith('ground_')) { const low = t.meshes.find((m) => m.name === n.name.replace('ground', 'groundlow')); if (low) t.pairs.push([n, low, new THREE.Box3().setFromObject(n)]); }
       t.group = group; this.group.add(group); group.updateMatrixWorld(true); t.state = 2;
     } catch (e) { t.state = 0; console.error('Kachel', t.i, t.j, e); throw e; } finally { this.loading--; }
   }
@@ -46,6 +50,6 @@ export class Tiles {
   private drop(t: Tile) {
     for (const c of t.colliders) this.ctx.physics.world.removeCollider(c, false); t.colliders = [];
     for (const m of t.meshes) m.geometry.dispose(); // uploads again when the tile returns
-    t.meshes = []; if (t.group) this.group.remove(t.group); t.group = undefined; t.state = 0;
+    t.meshes = []; t.pairs = []; if (t.group) this.group.remove(t.group); t.group = undefined; t.state = 0;
   }
 }

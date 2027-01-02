@@ -13,18 +13,18 @@ def strand_texture(size=512, seed=3, color=(.5, .5, .5), grey=0.):
     da, dc = ImageDraw.Draw(A), ImageDraw.Draw(C); tw = W // 8; c0 = np.array(color); um = tw / 100
     for t in range(7):
         x0 = t * tw; clumps = [9, 8, 8, 7, 7, 5, 4][t]; cx = (np.arange(clumps) + .5 + rng.normal(0, .15, clumps)) / clumps; cl_L = rng.uniform(.72, 1.0, clumps) * (1 - .22 * np.abs(cx - .5) * 2)
-        cb = rng.uniform(.80, 1.22, clumps); cd = rng.normal(0, .035, clumps)
+        cb = rng.uniform(.84, 1.18, clumps); cd = rng.normal(0, .05, clumps)
         order = []
-        for j in range(clumps): order += [j] * [26, 26, 24, 22, 18, 14, 10][t]
+        for j in range(clumps): order += [j] * [30, 28, 24, 20, 14, 10, 7][t]
         rng.shuffle(order)
         for j in order:
-            o = rng.normal(0, .42) / clumps; L = cl_L[j] * rng.uniform(.80, 1.0); n = 22; tt = np.linspace(0, 1, n)
+            o = rng.normal(0, .46) / clumps; edge = min(1, 1.9 * (1 - 2 * abs(np.clip(cx[j] + o, .02, .98) - .5)) + .30); L = cl_L[j] * rng.uniform(.62, 1.0) * edge; n = 22; tt = np.linspace(0, 1, n)
             xs = cx[j] + o * (1 - .72 * tt**1.6) + cd[j] * tt**2 + .012 * np.sin(tt * 4 + rng.uniform(0, 6)) * tt; xs = x0 + np.clip(xs, .03, .97) * tw; ys = tt * L * W
-            g = rng.random() < grey; c = np.clip((np.array([.66, .65, .63]) if g else c0) * cb[j] * rng.uniform(.72, 1.30) * np.array([1 + rng.normal(0, .03), 1, 1 + rng.normal(0, .03)]), 0, 1)
-            wd = rng.uniform(1.5, 2.6) * um
+            g = rng.random() < grey; c = np.clip((np.array([.47, .46, .445]) * rng.uniform(.8, 1.15) if g else c0) * cb[j] * rng.uniform(.72, 1.30) * np.array([1 + rng.normal(0, .03), 1, 1 + rng.normal(0, .03)]), 0, 1)
+            wd = rng.uniform(.9, 1.7) * um; tip = rng.uniform(1.05, 1.35)
             for i in range(n - 1):
                 w = max(1, int(round(wd * (1 - .7 * tt[i]**2)))); q = [(xs[i], ys[i]), (xs[i + 1], ys[i + 1])]
-                da.line(q, fill=255, width=w); sh = .55 + .45 * min(1, tt[i] * 2.5); dc.line(q, fill=tuple(int(255 * v) for v in np.clip(c * sh, 0, 1)), width=w + 1)
+                da.line(q, fill=255, width=w); sh = .50 + .50 * min(1, tt[i] * 2.2) + (tip - 1) * tt[i]; dc.line(q, fill=tuple(int(255 * v) for v in np.clip(c * sh, 0, 1)), width=w + 1)
     # lash tile: separate curved tapering hairs
     x0 = 7 * tw
     for k in range(13):
@@ -127,17 +127,17 @@ def cap(B, look, faces, gap=.0025, tile=.030, grow_out=None):
     """Dense under-layer that follows the scalp; uses the densest strand tile so gaps never show skin."""
     b = B.base; m = Mesh(B.v, b.f[faces], None, B.W); c = m.v[m.f]
     n = m.calc_normals(); r = skin.hair_region(B, B.v, look)
-    s = m.select((r[m.f].min(1) > .30))[0]
+    s = m.select((r[m.f].min(1) > .62))[0]   # the soft rim is left to the painted scalp and to single hairs
     nn = s.calc_normals(); g = np.full(len(s.v), gap)
     if grow_out is not None: g = grow_out(s.v - (B.J[ID['eye_l']] + B.J[ID['eye_r']]) / 2)
     rr = skin.hair_region(B, s.v, look)
-    s.v = s.v + nn * (g * sstep(.3, 1, rr))[:, None]
+    s.v = s.v + nn * (g * sstep(.6, 1, rr))[:, None]
     ang = np.arctan2(s.v[:, 0], s.v[:, 2] - B.J[ID['head']][2] - .01); y = s.v[:, 1]
     u = np.stack([np.zeros_like(y), y], 1)
     q = s.f; a = ang[q]; a = np.where(a - a[:, :1] > np.pi, a - 2 * np.pi, np.where(a - a[:, :1] < -np.pi, a + 2 * np.pi, a))
     U = a * .085 / tile; base = np.floor(U.min(1)); U = np.clip(U - base[:, None], .03, .97)
-    V = (y[q] - y.min()) / .055; vb = np.floor(V.min(1)); V = np.clip(V - vb[:, None], .12, .95)
-    s.uv = np.stack([(U * .8 + .1 + (base[:, None] % 2)) / 8, .30 + .65 * V], -1)
+    V = (y[q] - y.min()) / .085; V = 1 - np.abs(V % 2 - 1)   # mirrored: no seam between repeats
+    s.uv = np.stack([(U * .8 + .1 + (base[:, None] % 2)) / 8, .66 + .28 * V], -1)
     s.normals_override = nn
     return s
 

@@ -2,6 +2,7 @@
 // Vertex data: _data = (layer, kind, p1, p2), colour = linear tint, a = ambient occlusion. Kinds as in tools/city/kit.py.
 import * as THREE from 'three';
 import { B, makeNoise } from '../render/shading';
+import { FADE_GLSL } from './glsl';
 
 export const LAYERS = ['concrete_board', 'concrete_smooth', 'washed_concrete', 'plaster', 'paint', 'metal', 'corrugated', 'roof_tiles', 'asphalt', 'asphalt_old', 'pavers', 'paving_blocks', 'cobble', 'gravel', 'ballast', 'grass', 'soil', 'wood', 'fabric', 'bark', 'rubber'] as const;
 export const TILE = new Float32Array(LAYERS.length).fill(1);
@@ -18,7 +19,7 @@ export function initShared() { if (!U.uCNoise.value) U.uCNoise.value = makeNoise
 const VERT_PARS = /* glsl */`
 attribute vec4 _data;
 #ifdef CITY_INST
-	attribute vec4 aInst; // seed, lod, sx, sy
+	attribute vec4 aInst; // seed, -, fade start, fade direction
 	attribute vec3 aAcc; attribute vec3 aTone;
 #endif
 flat varying vec4 vD; flat varying vec4 vI; varying vec2 vUm; varying vec3 vL; varying vec3 vLV; varying vec3 vCW; varying vec3 vCN;
@@ -47,11 +48,7 @@ vD = floor( _data + 0.5 ); vL = transformed;
 #ifdef CITY_INST
 	vI = aInst; vAcc = aAcc; vUm = uv;
 	vec4 cw = modelMatrix * instanceMatrix * vec4( transformed, 1.0 );
-	vec3 io = ( modelMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz; float idist = distance( io, uCam );
-	// Three detail levels hand over within a dithered band.
-	float l = aInst.y, f0 = smoothstep( uLod.x - uLod.z, uLod.x, idist ), f1 = smoothstep( uLod.y - 2.0 * uLod.z, uLod.y, idist );
-	vFade = l < 0.5 ? - f0 : l < 1.5 ? ( f1 > 0.0 ? - f1 : 1.0 - f0 ) : l < 2.5 ? 1.0 - f1 : 0.0;
-	if ( l > 2.5 ) vFade = 0.0;
+	${FADE_GLSL}
 	#ifdef USE_COLOR_ALPHA
 		if ( _data.z > 0.5 || _data.y > 0.5 ) vColor.rgb *= aTone;
 	#endif
@@ -90,13 +87,13 @@ vec3 roomAt( vec2 p, vec3 d, float seed, float px ) {
 }
 // Shade of a lived-in window: room, net curtain, drapes, lamps in the evening.
 vec3 windowView( vec2 p, vec3 d, float seed, float px ) {
-	vec3 r = roomAt( p, d, seed, px ); float on = step( cHash( seed * 17.0 + 0.3 ), uLife.y ); vec3 warm = mix( vec3( 1.0, 0.66, 0.36 ), vec3( 1.0, 0.86, 0.68 ), cHash( seed * 23.0 ) );
-	float tv = step( 0.9, cHash( seed * 41.0 ) ) * uLife.y; vec3 light = vec3( uLife.x ) + warm * on * 0.75 + vec3( 0.25, 0.4, 0.7 ) * tv * ( 1.0 - on ) * 0.25; vec3 c = r * light;
+	vec3 r = roomAt( p, d, seed, px ); float on = step( cHash( seed * 17.0 + 0.3 ), uLife.y ); vec3 warm = mix( vec3( 1.0, 0.56, 0.24 ), vec3( 1.0, 0.78, 0.52 ), cHash( seed * 23.0 ) );
+	float tv = step( 0.9, cHash( seed * 41.0 ) ) * uLife.y; vec3 light = vec3( uLife.x ) + warm * on * 0.095 + vec3( 0.25, 0.4, 0.7 ) * tv * ( 1.0 - on ) * 0.05; vec3 c = r * light;
 	vec2 q = p + d.xy / max( 0.05, -d.z ) * 0.14; float h = cHash( seed * 29.0 ), e = 1.7 - abs( q.x ), w = h < 0.3 ? 0.0 : h < 0.75 ? 0.25 + 0.5 * cHash( seed * 37.0 ) : 0.15;
 	float fold = 0.62 + 0.38 * sin( q.x * 46.0 + 3.0 * sin( q.x * 9.0 + seed * 40.0 ) ), soft = smoothstep( 0.012, 0.05, px ); fold = mix( fold, 0.7, soft );
 	vec3 cc = mix( vec3( 0.80, 0.78, 0.72 ), cHash( seed * 43.0 ) < 0.5 ? vec3( 0.62, 0.52, 0.38 ) : vec3( 0.42, 0.46, 0.50 ), step( 0.55, cHash( seed * 47.0 ) ) );
-	float drape = step( e, w ); c = mix( c, cc * fold * ( vec3( uLife.x ) * 1.5 + warm * on * 0.33 ), drape );
-	float net = step( 0.62, cHash( seed * 53.0 ) ) * ( 1.0 - drape ) * 0.62; c = mix( c, vec3( 0.86, 0.86, 0.84 ) * ( 0.6 + 0.4 * fold ) * ( vec3( uLife.x ) * 1.9 + warm * on * 0.4 ), net );
+	float drape = step( e, w ); c = mix( c, cc * fold * ( vec3( uLife.x ) * 1.5 + warm * on * 0.05 ), drape );
+	float net = step( 0.62, cHash( seed * 53.0 ) ) * ( 1.0 - drape ) * 0.62; c = mix( c, vec3( 0.86, 0.86, 0.84 ) * ( 0.6 + 0.4 * fold ) * ( vec3( uLife.x ) * 1.9 + warm * on * 0.058 ), net );
 	return c;
 }
 vec4 cNrm; 
@@ -118,7 +115,7 @@ mat3 cFrame( vec3 eye, vec3 N, vec2 uv ) {
 // Facade of context buildings: windows, frames, sills and shutters computed in the wall plane, with a real recess.
 const FACADE = /* glsl */`
 if ( kind > 19.5 ) {
-	float nl = kind - 20.0, bw = vD.z / 30.0, sh = vD.w / 30.0, st = floor( vColor.a * 255.0 / 40.0 + 0.01 ), bs = vColor.a * 255.0 - st * 40.0; cAo = 1.0;
+	float nl = kind - 20.0, bw = vD.z / 30.0, sh = vD.w / 30.0, va = floor( vColor.a * 255.0 + 0.5 ), st = floor( va / 40.0 + 0.01 ), bs = va - st * 40.0; cAo = 1.0;
 	vec2 cell = floor( vUm ), f = fract( vUm ) * vec2( bw, sh ); float px = length( fwidth( vCW ) ) * 0.7, hs = cHash2( cell + bs * 7.0 );
 	vec3 N = normalize( vCN ), T = normalize( vec3( N.z, 0.0, - N.x ) ), V = normalize( vCW - uCam ); vec3 d = vec3( dot( V, T ), V.y, min( dot( V, N ), -0.05 ) );
 	vec2 um = vUm * vec2( bw, sh ); sampleLayer( vD.x, um + bs, alb, nT, ra ); alb *= vColor.rgb;
@@ -168,7 +165,11 @@ float cPx = length( fwidth( vCW ) ) * 0.7;
 			// colour of the real lawn from the aerial photo, lightness kept plausible
 			vec3 t = low / max( ll, 0.02 ); alb = mix( alb, alb * mix( vec3( 1.0 ), t * vec3( 0.92, 0.84, 1.05 ), 0.6 ), 0.8 ) * clamp( 0.62 + ll * 3.6, 0.72, 1.28 );
 			alb *= 0.80 + 0.4 * n2.r; alb = mix( alb, alb * vec3( 1.35, 1.13, 0.72 ), smoothstep( 0.62, 0.95, nz.g ) * 0.55 + uSeason.y * 0.35 ); alb = mix( alb, vec3( 0.055, 0.042, 0.028 ) * ( 0.7 + 0.6 * n3.g ), smoothstep( 0.72, 0.95, gr.b * ( 0.55 + 0.5 * n2.g ) ) * 0.55 );
-			alb *= mix( 0.74, 1.0, smoothstep( 6.0, 32.0, dist ) ); ra.x = 0.9;
+			// mower tracks, clover patches, thin worn places; overall less yellow and darker than the texture
+			float nd = nz.b * 6.28, tr = dot( g, vec2( cos( nd * 0.25 + 0.3 ), sin( nd * 0.25 + 0.3 ) ) ) / 1.1, st = smoothstep( -0.25, 0.25, sin( tr * 3.14159 ) ); alb *= 1.0 + 0.075 * ( st - 0.5 ) * smoothstep( 0.05, 0.6, 1.0 - fwidth( tr ) );
+			float cl = smoothstep( 0.60, 0.72, n2.g * 0.7 + n3.r * 0.35 ); alb = mix( alb, alb * vec3( 0.72, 0.90, 0.86 ), cl * 0.55 ); alb = mix( alb, vec3( 0.095, 0.080, 0.050 ), smoothstep( 0.76, 0.90, n2.b * 0.62 + n3.b * 0.38 ) * 0.42 );
+			alb = mix( vec3( dot( alb, vec3( 0.3, 0.6, 0.1 ) ) ), alb, 0.84 ) * vec3( 0.90, 0.87, 0.94 ) * 0.76;
+			alb *= mix( 0.80, 1.0, smoothstep( 6.0, 32.0, dist ) ); ra.x = 0.9;
 		} else if ( asph ) {
 			float m = clamp( 0.66 + ll * 1.9, 0.78, 1.22 ); alb *= m; alb *= 0.84 + 0.32 * n2.r; alb = mix( alb, alb * vec3( 0.80, 0.81, 0.84 ), gr.r * 0.8 * ( 0.6 + 0.4 * n2.b ) ); ra.x = mix( ra.x, ra.x - 0.17, gr.r );
 			alb = mix( alb, alb * vec3( 0.66, 0.63, 0.58 ), gr.g * ( 0.35 + 0.65 * n2.g ) * 0.8 ); // gutter dirt
@@ -193,19 +194,19 @@ float cPx = length( fwidth( vCW ) ) * 0.7;
 			float m = abs( fract( vL.x / 1.1 ) - 0.5 ) * 1.1; if ( m > 0.50 ) { cGlass = 0.0; alb = vec3( 0.55 ); cEmit = vec3( 0.0 ); ra.x = 0.5; }
 			float r = cHash( vI.x * 91.0 + vD.w * 1.7 ); if ( vL.y > 2.25 - 1.4 * ( r < 0.42 ? 0.04 : r < 0.66 ? 0.4 : r < 0.82 ? 0.72 : 1.0 ) ) { cGlass = 0.0; alb = vec3( 0.50, 0.49, 0.45 ); cEmit = vec3( 0.0 ); ra.x = 0.6; } }
 	} else if ( kind > 5.5 && kind < 6.5 ) { // stair glass
-		cGlass = 1.0; alb = vec3( 0.01, 0.014, 0.013 ); ra = vec2( 0.08, 1.0 ); nT = vec3( 0.0, 0.0, 1.0 ); cEmit = vec3( 0.05, 0.05, 0.048 ) * uLife.x * 4.0 + vec3( 0.55, 0.50, 0.40 ) * uLife.z * 0.6 * ( 0.7 + 0.3 * sin( vUm.y * 6.0 ) );
+		cGlass = 1.0; alb = vec3( 0.01, 0.014, 0.013 ); ra = vec2( 0.08, 1.0 ); nT = vec3( 0.0, 0.0, 1.0 ); cEmit = vec3( 0.05, 0.05, 0.048 ) * uLife.x * 4.0 + vec3( 0.55, 0.50, 0.40 ) * uLife.z * 0.012 * ( 0.7 + 0.3 * sin( vUm.y * 6.0 ) );
 	} else if ( kind > 1.5 && kind < 2.5 ) { // roller blind
 		float y = vUm.y / 0.052, s = fract( y ), far = smoothstep( 0.008, 0.03, cPx ); alb = mix( vec3( 0.60, 0.585, 0.54 ), vec3( 0.47, 0.45, 0.40 ), step( 0.6, cHash( floor( vI.x * 64.0 ) + 2.0 ) ) ) * mix( 0.72 + 0.32 * smoothstep( 0.0, 0.25, s ), 0.95, far ); nT = normalize( vec3( 0.0, ( s - 0.45 ) * 0.9 * ( 1.0 - far ), 1.0 ) ); ra = vec2( 0.5, 1.0 ); alb *= 0.86 + 0.2 * texture2D( uCNoise, vCW.xy * 0.4 + vCW.z * 0.3 ).r; cAo = 0.85;
 	} else if ( kind > 2.5 && kind < 3.5 ) { // awning cloth with woven stripes
 		sampleLayer( layer, vUm, alb, nT, ra ); float s = step( 0.5, fract( vUm.x / 0.34 ) ); alb *= mix( vAcc, vec3( 0.83, 0.78, 0.66 ), s * step( 0.35, cHash( vI.x * 3.0 ) ) ); alb *= 0.8 + 0.25 * texture2D( uCNoise, vUm * 0.3 + vI.x ).r; cAo = 1.0;
-	} else if ( kind > 3.5 && kind < 4.5 ) { alb = vColor.rgb * 0.8; nT = vec3( 0.0, 0.0, 1.0 ); ra = vec2( 0.35, 1.0 ); cEmit = vColor.rgb * uLife.z * 3.2;
+	} else if ( kind > 3.5 && kind < 4.5 ) { alb = vColor.rgb * 0.8; nT = vec3( 0.0, 0.0, 1.0 ); ra = vec2( 0.35, 1.0 ); cEmit = vColor.rgb * uLife.z * 1.2;
 	} else if ( kind > 6.5 && kind < 7.5 ) { // printed sign
 		vec2 su = vUm; 
 		#ifdef CITY_INST
 			if ( vD.z > 3.5 ) su = vAcc.xy + vUm * vec2( vAcc.z, 0.01953125 ); else if ( vD.z > 0.5 && ( vD.z < 1.5 || vD.z > 2.5 ) ) su = vAcc.xy + vUm * vec2( vAcc.z, vAcc.z * ( vD.w > 0.5 ? vD.w / 64.0 : 1.0 ) );
 		#endif
 		vec4 s = texture2D( uSigns, su ); if ( s.a < 0.5 ) discard; alb = s.rgb; nT = vec3( 0.0, 0.0, 1.0 ); ra = vec2( 0.35, 1.0 ); cAo = 1.0;
-		if ( vD.z > 1.5 && vD.z < 2.5 ) cEmit = s.rgb * uLife.z * 1.2; if ( vD.z > 2.5 && vD.z < 3.5 ) alb = vec3( 0.34, 0.35, 0.35 );
+		if ( vD.z > 1.5 && vD.z < 2.5 ) cEmit = s.rgb * uLife.z * 0.06; if ( vD.z > 2.5 && vD.z < 3.5 ) alb = vec3( 0.34, 0.35, 0.35 );
 	} else if ( kind > 10.5 && kind < 11.5 ) { alb = vColor.rgb * 0.5; nT = vec3( ( texture2D( uCNoise, vCW.xz * 0.6 + uLife.w * 0.05 ).rg - 0.5 ) * 0.12, 1.0 ); ra = vec2( 0.05, 1.0 );
 	} else if ( kind > 11.5 && kind < 12.5 ) { // wire mesh
 		vec2 q = vec2( vUm.x + vUm.y, vUm.x - vUm.y ) / 0.07, w = fwidth( q ) * 0.75 + 0.045, d = abs( fract( q ) - 0.5 ); float ign = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ); float c = max( smoothstep( w.x, w.x * 0.4, d.x ) * min( 1.0, 0.045 / w.x * 1.6 ), smoothstep( w.y, w.y * 0.4, d.y ) * min( 1.0, 0.045 / w.y * 1.6 ) ); if ( c < 0.08 + 0.84 * ign ) discard; alb = vColor.rgb * 0.45; nT = vec3( 0.0, 0.0, 1.0 ); ra = vec2( 0.5, 1.0 );
@@ -244,7 +245,7 @@ if ( cGlass > 0.5 ) { // windows mirror the opposite houses and trees, which the
 export interface CityOpts { inst?: boolean; ground?: boolean; decal?: boolean }
 export function cityMaterial(o: CityOpts): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
-  m.defines = { STANDARD: '', ...(o.inst ? { CITY_INST: 1 } : {}), ...(o.ground ? { CITY_GROUND: 1 } : {}), ...(o.decal ? { CITY_DECAL: 1 } : {}) };
+  m.defines = { STANDARD: '', ...(o.inst ? { CITY_INST: 1 } : {}), ...(o.ground ? { CITY_GROUND: 1, BERN_SOIL: '( layer > 14.5 && layer < 16.5 ? 1.0 : layer > 12.5 && layer < 14.5 ? 0.7 : 0.0 )' } : {}), ...(o.decal ? { CITY_DECAL: 1 } : {}) };
   if (o.decal) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4; }
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);

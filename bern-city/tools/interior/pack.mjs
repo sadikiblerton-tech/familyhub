@@ -22,7 +22,7 @@ if (all || what.includes('tex')) {
   }
   await ktx(IN + 'tex/print_c.png', OUT + 'tex/print_c.ktx2', { ...UAS, isPerceptual: true, isSetKTX2SRGBTransferFunc: true }, 2048, true);
 }
-if (all || what.includes('lm')) for (const g of [0, 1]) for (const l of ['sky', 'sun', 'lamp']) if (fs.existsSync(`${IN}lm${g}_${l}.png`)) await ktx(`${IN}lm${g}_${l}.png`, `${OUT}lm${g}_${l}.ktx2`, { ...UAS, rdoQualityLevel: 1.0, generateMipmap: false, isPerceptual: false, isSetKTX2SRGBTransferFunc: false }, 0, true);
+if (all || what.includes('lm')) for (const g of [0, 1]) for (const l of ['sky', 'sun', 'lamp']) if (fs.existsSync(`${IN}lm${g}_${l}.png`)) await ktx(`${IN}lm${g}_${l}.png`, `${OUT}lm${g}_${l}.ktx2`, { ...UAS, rdoQualityLevel: 0.45, generateMipmap: false, isPerceptual: false, isSetKTX2SRGBTransferFunc: false }, 0, true);
 if (all || what.includes('mesh')) {
   const J = JSON.parse(fs.readFileSync(IN + 'raw.json')), B = fs.readFileSync(IN + 'raw.bin'), arr = (T, [o, n]) => new T(B.buffer.slice(B.byteOffset + o, B.byteOffset + o + n * T.BYTES_PER_ELEMENT));
   const doc = new Document(), buf = doc.createBuffer(); doc.createExtension(KHRMeshQuantization).setRequired(true); doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });

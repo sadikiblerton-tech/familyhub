@@ -11,6 +11,8 @@ const COL: Record<string, string> = { asphalt: '#565b60', sidewalk: '#74787b', c
 export class CityMap {
   /** World rectangle covered by the sheet. */
   private x0 = -560; private z0 = -540; private s = 1.8; private sheet = document.createElement('canvas'); ready = false; private roads: Roads['roads'] = [];
+  /** Navigation route in world coordinates. */
+  route: number[][] | null = null;
   markers = new Map<string, { x: number; z: number; color: string }>();
   async load(assets: IAssets) {
     const c = this.sheet; c.width = 2050; c.height = 1880;
@@ -32,25 +34,30 @@ export class CityMap {
     const d = Math.min(2, devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight; if (!W) return;
     if (cv.width !== Math.round(W * d)) { cv.width = Math.round(W * d); cv.height = Math.round(H * d); }
     const g = cv.getContext('2d')!; g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = '#39423a'; g.fillRect(0, 0, W, H);
-    g.translate(W / 2, H / 2); g.rotate(rot); g.scale(1 / mPerPx, 1 / mPerPx); g.translate(-x, -z); g.imageSmoothingQuality = 'high';
+    g.translate(W / 2, H / 2); g.save(); this.paint(g, x, z, mPerPx, rot, labels); g.restore(); g.rotate(rot); g.scale(1 / mPerPx, 1 / mPerPx); g.translate(-x, -z); const k = mPerPx;
+    if (me) {
+      g.save(); g.translate(me.x, me.z); g.rotate(Math.PI - me.heading); g.scale(k, k); g.beginPath(); g.moveTo(0, -9); g.lineTo(6.5, 7); g.lineTo(0, 3.6); g.lineTo(-6.5, 7); g.closePath();
+      g.fillStyle = '#fff'; g.strokeStyle = '#15181b'; g.lineWidth = 2.2; g.stroke(); g.fill(); g.restore();
+    }
+    g.setTransform(d, 0, 0, d, 0, 0);
+  }
+  /** Draws map, route, names and markers around the origin of `g` (used by all map views and the screen in the car). */
+  paint(g: CanvasRenderingContext2D, x: number, z: number, mPerPx: number, rot: number, labels = false) {
+    g.rotate(rot); g.scale(1 / mPerPx, 1 / mPerPx); g.translate(-x, -z); g.imageSmoothingQuality = 'high';
     if (this.ready) g.drawImage(this.sheet, this.x0, this.z0, this.sheet.width / this.s, this.sheet.height / this.s);
     const k = mPerPx;
+    if (this.route) { g.lineJoin = g.lineCap = 'round'; g.beginPath(); this.route.forEach((p, i) => (i ? g.lineTo(p[0], p[2]) : g.moveTo(p[0], p[2]))); g.strokeStyle = '#123a66'; g.lineWidth = 8 * k; g.stroke(); g.strokeStyle = '#4aa8ff'; g.lineWidth = 5 * k; g.stroke(); }
     if (labels) {
       g.fillStyle = '#fff'; g.strokeStyle = '#22262acc'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; const seen: [string, number, number][] = [];
       for (const r of this.roads) {
         if (!r.name || r.pts.length < 2) continue;
         const i = Math.max(1, r.pts.length >> 1), a = r.pts[i - 1], b = r.pts[i], px = (a[0] + b[0]) / 2, pz = (a[2] + b[2]) / 2;
         if (seen.some((s) => Math.hypot(s[1] - px, s[2] - pz) < (s[0] === r.name ? 260 : 24) * Math.max(0.5, k))) continue; seen.push([r.name, px, pz]);
-        let an = Math.atan2(b[2] - a[2], b[0] - a[0]); if (Math.abs(an) > Math.PI / 2) an += Math.PI;
+        let an = Math.atan2(b[2] - a[2], b[0] - a[0]); if (Math.cos(an + rot) < 0) an += Math.PI;
         g.save(); g.translate(px, pz); g.rotate(an); g.font = `500 ${12 * k}px "Helvetica Neue",Arial,sans-serif`; g.lineWidth = 3.2 * k; g.strokeText(r.name, 0, 0); g.fillText(r.name, 0, 0); g.restore();
       }
     }
     for (const m of this.markers.values()) { g.beginPath(); g.arc(m.x, m.z, 5 * k, 0, 7); g.fillStyle = m.color; g.fill(); g.lineWidth = 1.5 * k; g.strokeStyle = '#fff'; g.stroke(); }
-    if (me) {
-      g.save(); g.translate(me.x, me.z); g.rotate(Math.PI - me.heading); g.scale(k, k); g.beginPath(); g.moveTo(0, -9); g.lineTo(6.5, 7); g.lineTo(0, 3.6); g.lineTo(-6.5, 7); g.closePath();
-      g.fillStyle = '#fff'; g.strokeStyle = '#15181b'; g.lineWidth = 2.2; g.stroke(); g.fill(); g.restore();
-    }
-    g.setTransform(d, 0, 0, d, 0, 0);
   }
   static clamp(v: number, a: number, b: number) { return THREE.MathUtils.clamp(v, a, b); }
 }

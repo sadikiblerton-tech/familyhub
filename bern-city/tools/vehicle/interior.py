@@ -111,10 +111,10 @@ def build(C, sd, doors, glasses, wsd, tg, rg, A_, N_, shr):
         arm = lambda x, y, z: np.where(np.abs(x) > .5, .055 - np.abs(y - (belt - .285)), -.1); deco = lambda x, y, z: np.where(np.abs(x) > .5, .011 - np.abs(y - (belt - .145)), -.1); lightl = lambda x, y, z: np.where(np.abs(x) > .5, .0025 - np.abs(y - (belt - .160)), -.1)
         if node.startswith('DOOR'): rules += [(lightl, 'interior_ambient'), (deco, 'interior_metal'), (arm, 'interior_leather')]
         for mat, p in split(cav, m, rules + [(None, 'interior_soft')]).items(): p.N = -p.N; g.add(node, mat, p)
-    ins = [shr(sd[k], -.010) for k in doors]
-    put('BODY', A_(N_(*[shr(sd[k], .006) for k in doors], *wins, shr(tg, .004)))); put('TRUNK', A_(shr(tg, .010), N_(*wins)))
+    card = lambda x, y, z: np.minimum(np.abs(x) - .58, y - fl0 - .055)          # door cards end above the floor; the floor belongs to the body
+    put('BODY', A_(N_(*[A_(shr(sd[k], .006), shr(card, -.004)) for k in doors], *wins, shr(tg, .004)))); put('TRUNK', A_(shr(tg, .010), N_(*wins)))
     for k in doors:
-        for nm, sx in (('L', 1), ('R', -1)): put(('DOOR_F' if k == 'doorF' else 'DOOR_R') + nm, A_(shr(sd[k], .012), N_(*wins), lambda x, y, z, sx=sx: np.where(x*sx > .3, 9., -9.)))
+        for nm, sx in (('L', 1), ('R', -1)): put(('DOOR_F' if k == 'doorF' else 'DOOR_R') + nm, A_(shr(sd[k], .012), card, N_(*wins), lambda x, y, z, sx=sx: np.where(x*sx > .3, 9., -9.)))
     # rubber seal around each door aperture, following the real cut line
     for k in doors:
         m = clip(C.full, lambda x, y, z: np.where(x > .3, sd[k](x, y, z) + .004, -9.), F); loop = resample(order_loop(m, border(m)), .03); n = normals(F, loop); seal = tube(loop - n*.052, .0075, 7, closed=True)

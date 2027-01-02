@@ -62,7 +62,7 @@ def flat(S):
     # window reveals and partition edges
     for a0,a1,(lo,hi),b0,b1,bt in((XE,11.39,W['bed'],y+hb,y+ht,None),(XE,11.39,W['liv'],y,y+ht,None),(.14,XW,W['off'],y+hb,y+ht,None),(.14,XW,W['kit'],y+kb,y+ht,None)): reveal(S,F,'x',a0,a1,lo,hi,b0,b1)
     reveal(S,F,'x',6.13,6.25,61.2,63.6,y,y+2.24,bottom='floor_oak'); reveal(S,F,'x',4.48,4.60,61.6,63.4,y,y+2.24,bottom='floor_oak')
-    for o,u,v in(((6.63,y,58.25),(0,0,.85),(.12,0,0)),((3.93,y,58.25),(0,0,.85),(.12,0,0)),((4.9,y,57.93),(0,0,.12),(.8,0,0)),((4.95,y,64.98),(0,0,.24),(.9,0,0))): S.rect(F,'floor_oak',o,u,v)
+    for o,u,v in(((6.63,y,58.25),(0,0,.85),(.12,0,0)),((3.93,y,58.25),(0,0,.85),(.12,0,0)),((4.9,y,57.93),(0,0,.12),(.8,0,0)),((4.95,y,64.98),(0,0,.08),(.9,0,0))): S.rect(F,'floor_oak',o,u,v)
     for x,z0,z1 in((11.18,60.2,64.2),): S.rect(F,'floor_oak',(x,y,z0),(0,0,z1-z0),(.22,0,0)) # balcony threshold strip
     for z,x0,x1 in((57.99,4.9,5.7),): S.add(F,'plain',rbox(x1-x0,.004,.03,.0015).move((x0+x1)/2,y+.002,z),SATIN,**STEEL)
     S.add(F,'plain',rbox(.03,.004,1.8,.0015).move(4.48,y+.002,62.5),SATIN,**STEEL)
@@ -80,6 +80,7 @@ def flat(S):
     door(S,'D_BED','x',6.69,58.25,59.10,y,DH,hinge='hi',inner=1,label='Schlafzimmer'); door(S,'D_OFFICE','x',3.99,58.25,59.10,y,DH,hinge='hi',inner=-1,label='Büro'); door(S,'D_BATH','z',57.99,4.9,5.7,y,DH,hinge='lo',inner=-1,label='Badezimmer')
     door(S,'D_FLAT','z',65.10,4.95,5.85,y,DH,hinge='lo',inner=-1,thick=.24,label='Wohnungstür',mat='oak',leaf=C(214,202,190),leaf_t=.055,frame_tint=C(226,225,220))
     # spyhole, lock bolt plate, number
+    S.add('D_FLAT','oak',box(4.95,5.85,y-.05,y-.012,65.06,65.203,.001),OAK if 'OAK' in globals() else C(190,150,105),.5)
     S.add('D_FLAT','plain',[cyl(.011,.064,18,.002,'z').move(5.40,y+1.52,64.98+.027)],CHROME,**STEEL)
     # windows
     window(S,F,'x',11.53,XE,*W['bed'],y+hb,y+ht,[(1,'turn'),(1,'turn')]); window(S,F,'x',0,XW,*W['off'],y+hb,y+ht,[(1,'turn'),(1,'turn')],reveal=True); window(S,F,'x',0,XW,*W['kit'],y+kb,y+ht,[(1,'turn'),(1.4,'fix'),(1,'turn')])
@@ -103,13 +104,14 @@ def flat(S):
     wallcol(S,'x',6.13,6.25,59.3,65,y,CY,[(61.2,63.6,y+2.24)]); wallcol(S,'x',4.48,4.60,59.3,65,y,CY,[(61.6,63.4,y+2.24)]); S.collide(6.13,11.3,y,CY,59.25,59.37); S.collide(.2,4.60,y,CY,59.25,59.37); S.collide(4.05,6.63,y,CY,55.3,55.34)
     # balcony
     B='EXT'; by=y-.02; x0,x1,z0,z1=11.53,12.95,59.45,65.1
+    S.add(B,'plain',[box(11.17,11.60,y-.20,y-.022,59.40,64.98,.004)],C(206,203,196),.85) # threshold between room and balcony
     for m,o,u,v,t in(('concrete',(x0,by,z0),(0,0,z1-z0),(x1-x0,0,0),C(214,210,204)),('concrete',(x0,by-.18,z0),(x1-x0,0,0),(0,0,z1-z0),C(244,243,240)),('concrete',(x1,by-.18,z0),(0,0,z1-z0),(0,.18,0),C(244,243,240)),('concrete',(x0,by-.18,z0),(x1-x0,0,0),(0,.18,0),C(244,243,240)),('concrete',(x1,by-.18,z1),(-(x1-x0),0,0),(0,.18,0),C(244,243,240))): S.rect(B,m,o,u,v,(),t,.9) if (np.cross(u,v)@np.array({0:(0,1,0)}.get(0))>-2) else None
-    pl=C(226,222,214) # balustrade: fibre cement panels on a steel frame with handrail
+    pl=C(184,178,166) # balustrade: fibre cement panels on a steel frame with handrail
     nz=5; L=(z1-z0-.06)/nz
     for i in range(nz): S.add(B,'plain',box(x1-.055,x1-.035,by+.10,by+.90,z0+.03+i*L+.012,z0+.03+(i+1)*L-.012,.003),pl,.62)
     for i in range(nz+1): zz=z0+.03+i*L; S.add(B,'plain',box(x1-.075,x1-.055,by,by+.97,zz-.02,zz+.02,.003),ANTH,.45,.5)
     S.add(B,'plain',[tube([(x1-.06,by+.99,z0+.01),(x1-.06,by+.99,z1-.01)],.024,16)],C(176,178,180),.35,1)
-    for zz,sg in((z0,1),(z1,-1)): S.add(B,'plain',box(x0+.01,x1-.08,by+.02,by+1.95,zz+sg*.005,zz+sg*.030,.003),C(236,234,228),.6)
+    for zz,sg in((z0,1),(z1,-1)): S.add(B,'plain',box(x0+.01,x1-.08,by+.02,by+1.95,zz+sg*.005,zz+sg*.030,.003),C(190,185,174),.6)
     S.collide(x0-.2,x1,by-.18,by,z0,z1,'concrete'); S.collide(x1-.09,x1,by,by+1.2,z0,z1); S.collide(x0,x1,by,by+2.4,z0,z0+.05); S.collide(x0,x1,by,by+2.4,z1-.05,z1)
 # ---------------------------------------------------------------- stair core
 X0,X1,XS,XH=3.9,11.18,7.6,9.56; Z0,Z1=65.2,68.0; FW=1.25; NR=8; RISE=ST/16; GO=.28
@@ -150,6 +152,7 @@ def liftfront(S,node,y):
 def core_typ(S):
     """One storey at the flat level: landing k, flights to k+1, half landing with window. Instanced for other storeys."""
     N='CORE_TYP'; y=F0+ST*K; lim=C(244,243,238); dado=C(206,212,204)
+    for z_ in(65.06,68.0): S.rect(N,'terrazzo',(4.95,y,z_),(0,0,.14),(.9,0,0),(),(1,1,1),.3)  # floor in the door recesses
     zs,zn=Z1-FW,Z0+FW # inner edges of south (up) and north (arrival) flight
     landing_floor(S,N,y,X0,XS,Z0,Z1)
     # walls of the storey: north with flat door, south with neighbour door, west with lift, half landing east with window
@@ -213,7 +216,7 @@ def core_ends(S):
     T='CORE_TOP'; yt=F0+7*ST; landing_floor(S,T,yt,X0,XS,Z0,Z1); S.rect(T,'plaster',(X0,yt,Z0),(X1-X0,0,0),(0,ST,0),[(4.95-X0,5.85-X0,0,DH)],lim,.8); S.rect(T,'plaster',(X1,yt,Z1),(X0-X1,0,0),(0,ST,0),(),lim,.8); S.rect(T,'plaster',(X0,yt,Z1),(0,0,Z0-Z1),(0,ST,0),[(Z1-67.05,Z1-66.15,0,2.05)],C(190,200,196),.8); S.rect(T,'plaster',(X1,yt,Z0),(0,0,Z1-Z0),(0,ST,0),(),lim,.8); S.rect(T,'plaster',(X0,yt+ST,Z0),(X1-X0,0,0),(0,0,Z1-Z0),(),lim,.9); S.rect(T,'plaster',(XS,yt-.22,Z1),(0,0,Z0-Z1),(0,.22,0),(),lim,.9)
     liftfront(S,T,yt); railing(S,T,[(XS+.04,yt,zn+.045),(XS+.04,yt,Z1-.04)]); S.lamp('core',(5.4,yt+ST-.1,66.6),.3,14,temp=3500); S.add(T,'emit',lathe([(0,-.062),(.12,-.061),(.158,-.055)],36).move(5.4,yt+ST,66.6),(1,.93,.82),.5,0,2)
     # fixed flat doors north for all storeys except the player's
-    door(S,'CDOOR','z',65.10,4.95,5.85,FY,DH,hinge='lo',inner=-1,thick=.24,mat='oak',leaf=C(214,202,190),leaf_t=.055,frame_node='CDOOR',frame_tint=C(226,225,220)); S.nodes['CDOOR'].pivot=np.zeros(3)
+    door(S,'CDOOR','z',65.10,4.95,5.85,FY,DH,hinge='lo',inner=-1,thick=.24,mat='oak',leaf=C(214,202,190),leaf_t=.055,frame_node='CDOOR',frame_tint=C(226,225,220)); S.add('CDOOR','oak',box(4.95,5.85,FY-.05,FY-.012,64.95,65.203,.001),C(190,150,105),.5); S.add('CDOOR','plain',box(4.90,5.90,FY-.02,FY+DH+.06,64.93,64.95,.001),C(6,6,6),.95); S.nodes['CDOOR'].pivot=np.zeros(3)
     for mat,l in S.nodes['CDOOR_H'].parts.items(): S.node('CDOOR').parts.setdefault(mat,[]).extend(l)
     del S.nodes['CDOOR_H']; S.nodes['CDOOR'].extras={}
     # stair colliders: slopes as rotated boxes are replaced by a mesh, see build.py
@@ -329,7 +332,7 @@ def ramp(S):
     # sectional door: 5 panels, animated along a track
     n=5; h=2.25/n; T=C(214,216,215)
     for i in range(n):
-        nm=f'GDOOR_{i}'; S.node(nm,(19.2,GY+i*h,53.88),None,extras=dict(panel=i,h=h)); S.add(nm,'plain',box(17.2+.01,21.2-.01,GY+i*h+.003,GY+(i+1)*h-.003,53.86,53.90,.004,1,(16,2,1)),T,.5)
+        nm=f'GDOOR_{i}'; S.node(nm,(19.2,GY+i*h,53.88),None,extras=dict(panel=i,h=h)); S.add(nm,'plain',box(17.2+.01,21.2-.01,GY+i*h-.002,GY+(i+1)*h+.002,53.86,53.90,.004,1,(16,2,1)),T,.5)
         for q in range(3): S.add(nm,'plain',box(17.22,21.18,GY+i*h+.10+q*.11,GY+i*h+.106+q*.11,53.8565,53.8605,.0015,1,(8,1,1)),C(170,172,172),.5)
         if i==3:
             for q in range(4): xx=17.75+q*.97; S.add(nm,'frost',box(xx-.30,xx+.30,GY+i*h+.09,GY+(i+1)*h-.09,53.852,53.908,.02,2),(1,1,1),.4)

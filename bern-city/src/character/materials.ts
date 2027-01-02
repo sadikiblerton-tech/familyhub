@@ -22,10 +22,12 @@ export function finishMaterials(root: THREE.Object3D, ctx?: GameContext) {
     const patch = (key: string, f: (s: string) => string) => { const prev = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { prev?.call(m, sh, r); sh.fragmentShader = f(sh.fragmentShader); }; m.customProgramCacheKey = () => key; };
     if (m.name === 'cloth') { patch('bern-cloth', (s) => s.replace('#include <alphatest_fragment>', CLOTH + '\n#include <alphatest_fragment>')); m.normalScale.setScalar(1); m.side = THREE.DoubleSide; m.shadowSide = THREE.DoubleSide; ctx?.env.registerWet(m); }
     else if (m.name === 'skin') { patch('bern-skin', (s) => s.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + SKIN)); m.envMapIntensity = 0.9; }
-    else if (m.name === 'hair') { m.transparent = false; m.alphaToCoverage = true; m.side = THREE.DoubleSide; m.envMapIntensity = 0.8; m.roughness = 0.55; m.color.setRGB(1.45, 1.55, 1.65);
+    else if (m.name === 'hair') { m.transparent = false; m.alphaToCoverage = true; m.side = THREE.DoubleSide; m.envMapIntensity = 0.6; m.roughness = 0.72; m.metalness = 0; m.color.setRGB(1.3, 1.36, 1.42);
       // cards carry the normals of the skull: seen from behind they must not flip, or half of the hair turns black
       patch('bern-hair', (s) => s.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')));
     }
-    else if (m.name === 'eye') { m.roughness = 0.06; m.envMapIntensity = 0.7; m.color.setRGB(0.60, 0.555, 0.53); }
+    else if (m.name === 'eye') { m.roughness = 0.06; m.envMapIntensity = 0.7; m.color.setRGB(0.60, 0.555, 0.53);
+      // the upper lid and its lashes shade the ball; a bright rim of tears stands on the lower lid
+      patch('bern-eye', (s) => s.replace('#include <alphatest_fragment>', '{ float ey = vMapUv.y, ex = vMapUv.x; diffuseColor.rgb *= mix( 0.42, 1.0, smoothstep( 0.665, 0.545, ey ) ) * mix( 0.62, 1.0, smoothstep( 0.30, 0.12, abs( ex - 0.5 ) ) ) * mix( 0.8, 1.0, smoothstep( 0.34, 0.42, ey ) ); }\n#include <alphatest_fragment>')); }
   });
 }

@@ -8,7 +8,23 @@ from kit import *
 WD = ROOT + '/public/world/'; X0, Z0 = -540, -520; NXM, NZM = 1100, 1000; TS = 128; G = 4; NX, NZ = NXM * G, NZM * G
 g1 = np.fromfile(WD + 'terrain.bin', '<f4').reshape(1001, 1101).astype('f8'); R = json.load(open(WD + 'roads.json')); LC = json.load(open(WD + 'landcover.json'))
 SITE_O = np.array([161.572, -89.443]); TH = .189922; SU = np.array([math.cos(TH), -math.sin(TH)]); SV = np.array([math.sin(TH), math.cos(TH)]); sw = lambda u, v: SITE_O + SU * u + SV * v
-RAMP = Polygon([sw(7.0, -14), sw(11.4, -14), sw(11.4, .3), sw(7.0, .3)]); CORE = (-290, -240, 290, 240)
+SITE = json.load(open(ROOT + '/public/models/interior/site.json')); RAMP = Polygon(SITE['terrainHole']).buffer(0); APRON = Polygon(SITE['apron']['ring']).buffer(0).difference(RAMP)  # layout of the interior package
+NOGO = unary_union([RAMP, APRON, Polygon([sw(17, 10), sw(31, 10), sw(31, 27), sw(17, 27)])])  # no posts, hedges, trees, fences
+def _cut_apron():
+    k = unary_union([APRON, RAMP]); out = []
+    for l in LC:
+        if l['kind'] == 'hedge' or len(l['ring']) < 4: out.append(l); continue
+        p = Polygon(l['ring'], [h for h in (l.get('holes') or []) if len(h) > 3]).buffer(0)
+        if not p.intersects(k): out.append(l); continue
+        for g in getattr(p.difference(k), 'geoms', [p.difference(k)]):
+            if g.geom_type == 'Polygon' and g.area > .02: out.append({**l, 'ring': [list(c) for c in g.exterior.coords], 'holes': [[list(c) for c in h.coords] for h in g.interiors]})
+    for g in getattr(APRON, 'geoms', [APRON]): out.append(dict(kind='asphalt', sub='service', ring=[list(c) for c in g.exterior.coords], holes=[]))
+    return out
+import playground as PGR
+LC = PGR.patch(_cut_apron())
+for l in LC:  # shaded ground below trees is grass in the aerial photo; mulch only in real, small beds
+    if l['kind'] == 'bed' and len(l['ring']) > 3 and Polygon(l['ring']).area > 14: l['kind'], l['sub'] = 'grass', 'shade'
+CORE = (-290, -240, 290, 240)
 def bil(a, x, z, s=1.0, off=0.0):
     i = np.clip((np.asarray(x) - X0) * s - off, 0, a.shape[1] - 1.001); j = np.clip((np.asarray(z) - Z0) * s - off, 0, a.shape[0] - 1.001); i0, j0 = i.astype(int), j.astype(int); f, g = i - i0, j - j0
     return (a[j0, i0] * (1 - f) + a[j0, i0 + 1] * f) * (1 - g) + (a[j0 + 1, i0] * (1 - f) + a[j0 + 1, i0 + 1] * f) * g
@@ -22,9 +38,9 @@ def smooth_ring(r):
     """Rounds blunt corners of traced outlines. Depends only on the three neighbouring points, so shared borders stay shared."""
     p = np.asarray(r, 'f8')[:, :2]; p = p[:-1] if np.allclose(p[0], p[-1]) else p; p = p[np.hypot(*(p - np.roll(p, 1, 0)).T) > 1e-4]
     if len(p) < 4: return p
-    a, b = np.roll(p, 1, 0) - p, np.roll(p, -1, 0) - p; la, lb = np.hypot(*a.T), np.hypot(*b.T); cs = np.clip(-(a * b).sum(1) / (la * lb), -1, 1); ang = np.degrees(np.arccos(cs)); cut = np.minimum(np.minimum(la, lb) * .42, 2.2); out = []
+    a, b = np.roll(p, 1, 0) - p, np.roll(p, -1, 0) - p; la, lb = np.hypot(*a.T), np.hypot(*b.T); cs = np.clip(-(a * b).sum(1) / (la * lb), -1, 1); ang = np.degrees(np.arccos(cs)); cut = np.minimum(np.minimum(la, lb) * .46, 3.0); out = []
     for i in range(len(p)):
-        if 5 < ang[i] < 58 and cut[i] > .12:
+        if 5 < ang[i] < 72 and cut[i] > .12 and abs(p[i][0]) < 262 and abs(p[i][1]) < 212:
             A, B_ = p[i] + a[i] / la[i] * cut[i], p[i] + b[i] / lb[i] * cut[i]; out.append(A); ts = (.5,) if cut[i] < .6 or ang[i] < 16 else (.28, .72); 
             for t in ts: out.append((1 - t) ** 2 * A + 2 * t * (1 - t) * p[i] + t * t * B_)
             out.append(B_)
@@ -46,18 +62,20 @@ def offsets():
     base = np.where(dk < ds + .9, hk, .012); v = base + np.clip(ds * .07, 0, np.maximum(0, .10 - base)); v = np.where(raised, v, 0).astype('f4'); w = raised.astype('f4')
     for _ in range(2): v = np.where(raised, cv2.GaussianBlur(v, (0, 0), 1.6) / np.maximum(cv2.GaussianBlur(w, (0, 0), 1.6), 1e-3), 0)
     _, ix = ndi.distance_transform_edt(~raised, return_indices=True); return v[ix[0], ix[1]], low, bm
-STY = {('asphalt', 'road'): ('asphalt', '#ffffff'), ('asphalt', 'service'): ('asphalt_old', '#ffffff'), ('asphalt', 'yard'): ('asphalt_old', '#f2f0ec'), ('asphalt', 'parking'): ('asphalt_old', '#f4f2ee'), ('asphalt', 'path'): ('asphalt_old', '#fffdf6'), ('sidewalk', None): ('asphalt', '#fffaf0'), ('cobble', 'path'): ('paving_blocks', '#ffffff'), ('cobble', 'plaza'): ('pavers', '#f4f0e8'), ('grass', None): ('grass', '#ffffff'), ('grass', 'pitch_grass'): ('grass', '#f2ffe6'), ('gravel', 'path'): ('gravel', '#ffffff'), ('gravel', 'sand'): ('soil', '#ffffff'), ('concrete', 'apron'): ('pavers', '#e9e6df'), ('concrete', 'platform'): ('pavers', '#f0ede6'), ('playground', 'paved'): ('rubber', '#a9adac'), ('playground', 'basin'): ('concrete_smooth', '#d0d4d4'), ('sport', 'pitch_tartan'): ('rubber', '#8c4a3a'), ('sport', 'pitch_clay'): ('rubber', '#a5614a'), ('sport', 'pitch_unknown'): ('asphalt_old', '#ffffff'), ('rail', 'tram'): ('grass', '#e6dcc4'), ('rail', 'train'): ('ballast', '#ffffff'), ('water', None): ('paint', '#26362f')}
+STY = {('asphalt', 'road'): ('asphalt', '#ffffff'), ('asphalt', 'service'): ('asphalt_old', '#ffffff'), ('asphalt', 'yard'): ('asphalt_old', '#f2f0ec'), ('asphalt', 'parking'): ('asphalt_old', '#f4f2ee'), ('asphalt', 'path'): ('asphalt_old', '#fffdf6'), ('sidewalk', None): ('asphalt', '#fffaf0'), ('cobble', 'path'): ('paving_blocks', '#ffffff'), ('cobble', 'plaza'): ('pavers', '#f4f0e8'), ('grass', None): ('grass', '#ffffff'), ('grass', 'pitch_grass'): ('grass', '#f2ffe6'), ('gravel', 'path'): ('gravel', '#ffffff'), ('gravel', 'sand'): ('soil', '#ffffff'), ('concrete', 'apron'): ('pavers', '#e9e6df'), ('concrete', 'platform'): ('pavers', '#f0ede6'), ('playground', 'paved'): ('asphalt_old', '#e9dccb'), ('playground', 'poured'): ('concrete_smooth', '#a9b3ba'), ('asphalt', 'yardplay'): ('asphalt_old', '#e9e6e0'), ('gravel', 'playsand'): ('gravel', '#efdfc0'), ('playground', 'basin'): ('concrete_smooth', '#d0d4d4'), ('sport', 'pitch_tartan'): ('rubber', '#8c4a3a'), ('sport', 'pitch_clay'): ('rubber', '#a5614a'), ('sport', 'pitch_unknown'): ('asphalt_old', '#ffffff'), ('rail', 'tram'): ('grass', '#e6dcc4'), ('rail', 'train'): ('ballast', '#ffffff'), ('water', None): ('paint', '#26362f')}
 def style(l): return STY.get((l['kind'], l.get('sub'))) or STY.get((l['kind'], None)) or (('soil', '#ffffff') if l['kind'] == 'bed' else ('asphalt_old', '#ffffff'))
 def build_mesh(OF):
     tiles = {}; t0 = time.time()
     SO = lambda x, z: bil(OF, x, z, G, .5)
     PL = []; bl = [Polygon(b['ring']).buffer(0) for b in json.load(open(WD + 'buildings.json'))]
-    for l in LC: PL.append(Polygon(smooth_ring(l['ring']), [smooth_ring(h) for h in (l.get('holes') or []) if len(h) > 3]).buffer(0))
+    for q in shapely.coverage_simplify(np.array([Polygon(l['ring'], [h for h in (l.get('holes') or []) if len(h) > 3]).buffer(0) for l in LC]), .12):
+        u = [Polygon(smooth_ring(g.exterior.coords), [smooth_ring(h.coords) for h in g.interiors if len(h.coords) > 4]).buffer(0) for g in getattr(q, 'geoms', [q]) if g.geom_type == 'Polygon' and len(g.exterior.coords) > 3]; PL.append(unary_union(u) if len(u) != 1 else u[0])
     tree = shapely.STRtree(PL); dom = sbox(X0, Z0, X0 + NXM, Z0 + NZM); done_ = [None] * len(PL)
     for i, p in enumerate(PL):  # no overlaps after rounding
         nb = [PL[j] for j in tree.query(p, 'intersects') if j < i]; done_[i] = p.difference(unary_union(nb)) if nb else p
-    gap = dom.difference(unary_union(PL + bl)).difference(RAMP).buffer(.004); LL = [(l, p) for l, p in zip(LC, done_)] + [(dict(kind='bed', sub='gap'), g) for g in getattr(gap, 'geoms', [gap]) if g.area > .0005]
-    global LOWU; LOWU = unary_union([p.buffer(.003) for l, p in LL if LOW(l) and l['kind'] != 'rail']); print('prepared', len(LL), round(time.time() - t0, 1), flush=True)
+    inner = [Polygon([sw(.05, .05), sw(11.5, .05), sw(11.5, 84.45), sw(.05, 84.45)]) if b['id'] == 'b485' else Polygon(b['ring']).buffer(0).buffer(-3.6 if b['kind'] in ('slab', 'tower') else -.35) for b in json.load(open(WD + 'buildings.json'))]  # outlines include overhanging balconies: the ground continues below them
+    gap = dom.difference(unary_union(PL + inner)).difference(RAMP).difference(Polygon(SITE['porch']['ring'])).buffer(.004); LL = [(l, p) for l, p in zip(LC, done_)] + [(dict(kind='bed', sub='gap'), g) for g in getattr(gap, 'geoms', [gap]) if g.area > .0005]
+    global LOWU; LOWU = unary_union([p.buffer(.01) for l, p in LL if LOW(l) or l.get('sub') == 'gap' and p.area < .6]).buffer(.05).buffer(-.05); print('prepared', len(LL), round(time.time() - t0, 1), flush=True)
     for l, p in LL:
         if p.is_empty: continue
         mat, tint = style(l); low = LOW(l); ra, kind = lin(tint), 0
@@ -74,11 +92,13 @@ def build_mesh(OF):
                 def emit(V, F):
                     V = np.asarray(V); y = T(V[:, 0], V[:, 1]) + (0 if low else SO(V[:, 0], V[:, 1])); e = .5; n = np.stack([Tb(V[:, 0] - e, V[:, 1]) - Tb(V[:, 0] + e, V[:, 1]), np.full(len(V), 2 * e), Tb(V[:, 0], V[:, 1] - e) - Tb(V[:, 0], V[:, 1] + e)], 1); P = np.stack([V[:, 0], y, V[:, 1]], 1); F = np.asarray(F).reshape(-1, 3); f = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])[:, 1]; F = F.copy(); F[f < 0] = F[f < 0][:, ::-1]; m.add(P, n, V, F, mat, tint=ra * tone, kind=kind)
                 if full.any(): a, b = cx[full], cz[full]; k = len(a); V = np.stack([np.stack([a, a + c, a + c, a], 1), np.stack([b, b, b + c, b + c], 1)], -1).reshape(-1, 2).astype('f8'); emit(V, (np.array([[0, 1, 2], [0, 2, 3]])[None] + np.arange(k)[:, None, None] * 4).reshape(-1, 3))
+                BV, BF, bo = [], [], 0
                 for g in shapely.get_parts(shapely.intersection(q, shapely.polygons(TR_)) if len(TR_) else []):
                     if g.geom_type == 'GeometryCollection': continue
                     if g.geom_type != 'Polygon' or g.area < 2e-4: continue
                     rs = [np.array(g.exterior.coords)[:-1]] + [np.array(h.coords)[:-1] for h in g.interiors]; V = np.vstack(rs); F = earcut.triangulate_float64(V, np.cumsum([len(r) for r in rs]).astype('u4')).reshape(-1, 3).astype('i8')
-                    if len(F): emit(V, F)
+                    if len(F): BV.append(V); BF.append(F + bo); bo += len(V)
+                if BV: emit(np.concatenate(BV), np.concatenate(BF))
     print('ground', len(tiles), sum(map(tris, tiles.values())), round(time.time() - t0, 1), flush=True); return tiles
 def resample(p, d):
     p = np.asarray(p, 'f8'); s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p[:, :2], axis=0).T))]); n = max(1, round(s[-1] / d)); t = np.linspace(0, s[-1], n + 1); return np.stack([np.interp(t, s, p[:, k]) for k in range(p.shape[1])], 1)
@@ -86,18 +106,19 @@ def kerbs(tiles, OF, low):
     r = np.random.default_rng(5); SO = lambda x, z: bil(OF, x, z, G, .5); n = 0
     lo = lambda x, z: low[np.clip(((z - Z0) * G).astype(int), 0, NZ - 1), np.clip(((x - X0) * G).astype(int), 0, NX - 1)]
     edge = LOWU.boundary.difference(unary_union([Polygon(b['ring']).buffer(.12) for b in json.load(open(WD + 'buildings.json'))] + [sbox(X0 - 9, Z0 - 9, X0 + .5, Z0 + 2000), sbox(X0 - 9, Z0 - 9, X0 + 2000, Z0 + .5), sbox(X0 - 9, Z0 + NZM - .5, X0 + 2000, Z0 + NZM + 9), sbox(X0 + NXM - .5, Z0 - 9, X0 + NXM + 9, Z0 + 2000)])); edge = shapely.line_merge(edge)
+    KB = unary_union([LineString(k['pts']).buffer(1.0) for k in R['kerbs'] if len(k['pts']) > 1]); shapely.prepare(KB); print('kerb length', round(edge.length))
     for g in getattr(edge, 'geoms', [edge]):
         p = np.array(g.coords)
         if g.length < .2: continue
-        core = np.any((np.abs(p[:, 0]) < 270) & (np.abs(p[:, 1]) < 220)); q = np.array(g.simplify(.01 if core else .05).coords); s_ = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(q, axis=0).T))]); mx = 1.0 if core else 4.0; t = [0.]
+        core = np.any((np.abs(p[:, 0]) < 270) & (np.abs(p[:, 1]) < 220)); q = np.array(g.simplify(.02 if core else .12).coords); s_ = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(q, axis=0).T))]); mx = 1.5 if core else 12.0; t = [0.]
         for a, b in zip(s_[:-1], s_[1:]): k_ = max(1, int(np.ceil((b - a) / mx))); t += list(a + (b - a) * np.arange(1, k_ + 1) / k_)
-        q = np.stack([np.interp(t, s_, q[:, 0]), np.interp(t, s_, q[:, 1])], 1); d = np.gradient(q, axis=0); d /= np.hypot(*d.T)[:, None] + 1e-9; nr = np.stack([-d[:, 1], d[:, 0]], 1); a = lo(*(q + nr * .3).T).mean(); b = lo(*(q - nr * .3).T).mean(); nr = nr * (-1 if a > b else 1); wid = .15
+        real = core or KB.contains(Point(*q[len(q) // 2])); q = np.stack([np.interp(t, s_, q[:, 0]), np.interp(t, s_, q[:, 1])], 1); d = np.gradient(q, axis=0); d /= np.hypot(*d.T)[:, None] + 1e-9; nr = np.stack([-d[:, 1], d[:, 0]], 1); a = lo(*(q + nr * .3).T).mean(); b = lo(*(q - nr * .3).T).mean(); nr = nr * (-1 if a > b else 1); wid = .15
         for i in range(len(q) - 1):
             A, B = q[i], q[i + 1]; L_ = np.hypot(*(B - A)); 
             if L_ < .02: continue
             c = (A + B) / 2; t = tiles.get((int((c[0] - X0) // TS), int((c[1] - Z0) // TS))); 
             if t is None or RAMP.contains(Point(*c)): continue
-            g = .004 if core and L_ > .5 else 0; u = (B - A) / L_; nA, nB = nr[i], nr[i + 1]; A2, B2 = A + u * g, B - u * g; wd = .15; e = .018; tone = lin('#c9c5bc') * (.86 + .2 * r.random()); hh = []
+            g = 0; u = (B - A) / L_; nA, nB = nr[i], nr[i + 1]; A2, B2 = A + u * g, B - u * g; wd = .15; e = .018; tone = lin('#c9c5bc') * (.86 + .2 * r.random()); hh = []
             for P_, nq in ((A2, nA), (B2, nB)): yy = float(T(*P_)); h = max(float(SO(*(P_ + nq * .3))), .006); hh.append((yy, yy + h))
             N_ = np.array([nr[i][0], 0, nr[i][1]]); pr = [(-.0, -.12, -N_), (-.0, None, -N_), (e, 0, np.array([0, 1, 0]) * .7 - N_ * .7), (wd, 0, np.array([0, 1., 0]))]
             V, NN, U = [], [], []; l = i * 1.0
@@ -105,9 +126,9 @@ def kerbs(tiles, OF, low):
                 e2 = min(e, (yh - yl) * .6)
                 for off, y, nn in ((0, yl - .12, -N_), (0, yh + .004 - e2, -N_), (e2, yh + .004, [0, 1, 0]), (wd, yh + .004, [0, 1, 0]), (wd, yh - .05, [0, 1, 0])): w = P_ + nq * off; V.append([w[0], y, w[1]]); NN.append(nn); U.append([l * 1.3 + s, off + y * 1.0])
             F = []
-            for j in range(4): F += [[j, j + 1, j + 6], [j, j + 6, j + 5]]
+            for j in (0, 1, 2, 3) if core else (0, 2) if real else (0,): F += [[j, j + 1, j + 6], [j, j + 6, j + 5]]
             V = np.array(V); F = np.array(F); f = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]); 
-            if (f[2:6, 1]).sum() < 0: F = F[:, ::-1]
+            if (f * np.array(NN)[F[:, 0]]).sum() < 0: F = F[:, ::-1]
             t.add(V, NN, U, F, 'concrete_smooth', tint=tone); n += 8
     print('kerbs', n)
 def strip(m, pts, w, y, mat, tint, kind=0, p1=0, seg=1.0, lift=.012, u0=0):
@@ -148,10 +169,11 @@ def markings():
             q = LineString(p); s = ln['signalS']; e = np.array(q.interpolate(s).coords[0]); f = np.array(q.interpolate(max(0, s - 1)).coords[0]); d = (e - f) / (np.hypot(*(e - f)) + 1e-9); n = np.array([-d[1], d[0]]); line([e - n * ln['width'] / 2, e + n * ln['width'] / 2], .5, WHI, 80)
     # parking bays: colour read from the aerial photo
     im = Image.open(ROOT + '/test-out/city/core.jpg'); O = np.asarray(im).astype('f4'); cols = {}
-    skip = {17, 28, 86, 665, 666}; seen = []
+    skip = set(); seen = []
     for i, b in enumerate(R['parking']):
-        if i in skip: continue
-        h = b['heading']; f = np.array([math.sin(h), math.cos(h)]); s = np.array([f[1], -f[0]]); c = np.array([b['x'], b['z']]); L_, W_ = b['len'] / 2, b['wid'] / 2; side = [(c + s * W_ - f * L_, c + s * W_ + f * L_), (c - s * W_ - f * L_, c - s * W_ + f * L_)]; ends = [(side[0][1], side[1][1])]
+        h = b['heading']; f = np.array([math.sin(h), math.cos(h)]); s = np.array([f[1], -f[0]]); c = np.array([b['x'], b['z']]); L_, W_ = b['len'] / 2, b['wid'] / 2; 
+        if Polygon([c + s * W_ + f * L_, c - s * W_ + f * L_, c - s * W_ - f * L_, c + s * W_ - f * L_]).intersects(unary_union([RAMP, APRON])): continue
+        side = [(c + s * W_ - f * L_, c + s * W_ + f * L_), (c - s * W_ - f * L_, c - s * W_ + f * L_)]; ends = [(side[0][1], side[1][1])]
         v = {'y': 0, 'b': 0, 'r': 0}
         if abs(c[0]) < 245 and abs(c[1]) < 195:
             for a, e in side:
@@ -194,21 +216,6 @@ def grime(low, bm):
         if not (X0 < t['x'] < X0 + NXM and Z0 < t['z'] < Z0 + NZM): continue
         cv2.circle(L_, tuple(int(v) for v in p2([[t['x'], t['z']]])[0]), int(t['crownR'] * S_ * 16), 1.0, -1, cv2.LINE_AA, 4)
     L_ = cv2.GaussianBlur(L_, (0, 0), 3); im = np.stack([L_, np.clip(E, 0, 1), A], -1); cv2.imwrite(ROOT + '/public/textures/grime.jpg', (im * 255).astype('u1'), [cv2.IMWRITE_JPEG_QUALITY, 80])
-def site_ramp(m):
-    """Garage ramp of b485 with retaining walls, trench drain, railing."""
-    import contextlib; M4 = np.eye(4); M4[[0, 2], 0] = SU; M4[[0, 2], 2] = SV; M4[0, 3], M4[2, 3] = SITE_O; m.stack.append(m.M); m.M = m.M @ M4
-    prof = [(-14.0, 7.55), (-12.2, 7.40), (-2.2, 5.52), (0.3, 5.20)]; u0, u1 = 7.2, 11.2; yt = lambda v: float(T(*sw(9, v))) + .01; prof[0] = (-14.0, yt(-14.0))
-    for (a, ya), (b, yb) in zip(prof[:-1], prof[1:]): m.quad((u0, yb, b), (u1, yb, b), (u1, ya, a), (u0, ya, a), 'concrete_board', uv=[[u0, b], [u1, b], [u1, a], [u0, a]], tint='#b5b1a8')
-    for s, u in ((1, u0), (-1, u1)):
-        for (a, ya), (b, yb) in zip(prof[:-1], prof[1:]):
-            P = [(u, ya - .1, a), (u, yb - .1, b), (u, yt(b) + .25, b), (u, yt(a) + .25, a)]; P = P if s < 0 else P; m.add(P, [[s, 0, 0]] * 4, [[p[2], p[1]] for p in P], [[0, 1, 2], [0, 2, 3]] if s < 0 else [[0, 2, 1], [0, 3, 2]], 'concrete_board', tint='#c4bfb4', p1=1)
-        o = u - s * .1
-        for (a, ya), (b, yb) in zip(prof[:-1], prof[1:]): m.bar([(o, yt(a) + .16, a), (o, yt(b) + .16, b)], .2, .2, 'concrete_smooth', r=.012, tint='#c9c5ba'); m.quad(*(((u - s * .2, yt(b) - .3, b), (u - s * .2, yt(a) - .3, a), (u - s * .2, yt(a) + .24, a), (u - s * .2, yt(b) + .24, b)) if s < 0 else ((u - s * .2, yt(a) - .3, a), (u - s * .2, yt(b) - .3, b), (u - s * .2, yt(b) + .24, b), (u - s * .2, yt(a) + .24, a))), 'concrete_smooth', tint='#c4bfb4')
-        q = [(o, yt(v) + 1.2, v) for v in np.linspace(-11, 0, 8)]; m.tube(q, .021, 'metal', n=10)
-        for x, y, v in q: m.tube([(x, y - 1.0, v), (x, y, v)], .018, 'metal', n=8)
-        m.tube([(x, y - .5, v) for x, y, v in q], .014, 'metal', n=8)
-    m.box(u0, 5.235, -.55, u1, 5.25, -.35, 'metal', r=.002, tint='#6a6c6d'); [m.box(x, 5.25, -.54, x + .012, 5.262, -.36, 'metal', r=0, tint='#3c3d3e') for x in np.arange(u0 + .03, u1, .035)]
-    m.M = m.stack.pop()
 def tracks():
     """Rails: tram metre gauge embedded in grass, mainline on ballast with sleepers (placed as instances)."""
     D = {}; sl = []
@@ -229,5 +236,8 @@ def tracks():
         p[:, 1] = T(p[:, 0], p[:, 2]); [rail(p, s, V(.2), '#7d756d') for s in (-.755, .755)]; q = resample(p, .6); d = np.gradient(q[:, [0, 2]], axis=0); sl += [[a[0], a[1], a[2], math.atan2(b[0], b[1])] for a, b in zip(q, d)]
     return D, sl
 if __name__ == '__main__':
-    t = time.time(); OF, low, bm = offsets(); print('offsets', round(time.time() - t, 1), flush=True); tiles = build_mesh(OF); kerbs(tiles, OF, low); site_ramp(tiles[(int((168 - X0) // TS), int((-98 - Z0) // TS))]); D, cr = markings(); TR, sl = tracks(); grime(low, bm)
+    t = time.time(); OF, low, bm = offsets(); print('offsets', round(time.time() - t, 1), flush=True); BP_ = ROOT + '/test-out/city/ground_base.pkl'
+    if 'reuse' in sys.argv: tiles, LOWU = pickle.load(open(BP_, 'rb'))
+    else: tiles = build_mesh(OF); pickle.dump((tiles, LOWU), open(BP_, 'wb'))
+    kerbs(tiles, OF, low); D, cr = markings(); TR, sl = tracks(); grime(low, bm)
     np.save(ROOT + '/test-out/city/offs.npy', (OF * 1000).astype('i2')); pickle.dump((tiles, D, TR, sl), open(ROOT + '/test-out/city/ground.pkl', 'wb')); print('decals', sum(map(tris, D.values())), 'tracks', sum(map(tris, TR.values())), 'sleepers', len(sl), round(time.time() - t, 1), 's')

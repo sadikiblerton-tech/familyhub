@@ -128,7 +128,7 @@ export class Network {
     // make the relation symmetric
     for (const a of this.lanes) for (const z of a.zones) { const b = this.lanes[z.o]; if (!b.zones.some((y) => y.o === a.i && y.big === z.big)) b.zones.push({ o: a.i, ...(z.big ? { big: true } : {}), a0: z.b0, a1: z.b1, b0: z.a0, b1: z.a1 }); }
     for (const a of this.lanes) if (a.kind === 'road') for (const z of a.zones) { const b = this.lanes[z.o]; if (!z.big && b.ctl && b.kind !== 'road' && z.a0 > a.len * 0.5 && z.a0 > a.len - 5 && a.len > 9) a.stopS = Math.min(a.stopS, z.a0 - 0.3); }
-    for (const t of this.tracks) for (let s = 0; s <= t.path.len; s += 1) { const p = t.path.at(s, [0, 0, 0]); this.laneGrid.near(p[0], p[2], 3, (e) => { if (Math.abs(e.y - p[1]) > 2.5 || Math.hypot(e.x - p[0], e.z - p[2]) > 2.9) return; let z = e.l.rails.find((q) => q.track === t.i); if (!z) e.l.rails.push(z = { track: t.i, a0: e.s, a1: e.s, t0: s, t1: s }); z.a0 = Math.min(z.a0, e.s); z.a1 = Math.max(z.a1, e.s); z.t0 = Math.min(z.t0, s); z.t1 = Math.max(z.t1, s); }); }
+    const busLanes = new Set(this.data.buses.flatMap((b) => b.lanes)); for (const t of this.tracks) for (let s = 0; s <= t.path.len; s += 1) { const p = t.path.at(s, [0, 0, 0]); this.laneGrid.near(p[0], p[2], 3.6, (e) => { if (Math.abs(e.y - p[1]) > 2.5 || Math.hypot(e.x - p[0], e.z - p[2]) > (busLanes.has(e.l.base) ? 3.5 : 2.9)) return; let z = e.l.rails.find((q) => q.track === t.i); if (!z) e.l.rails.push(z = { track: t.i, a0: e.s, a1: e.s, t0: s, t1: s }); z.a0 = Math.min(z.a0, e.s); z.a1 = Math.max(z.a1, e.s); z.t0 = Math.min(z.t0, s); z.t1 = Math.max(z.t1, s); }); }
   }
 
   excluded(x: number, z: number): boolean { const e = this.data.exclude; return !!e && e.some((r) => inRing(x, z, r)); }

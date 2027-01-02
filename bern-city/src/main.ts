@@ -1,5 +1,6 @@
 import { Game } from './core/game';
 import type { Weather } from './core/types';
+import { loadPacks } from './core/packs';
 
 // Query: ?sandbox test scene · ?manual no real-time loop (tests) · ?q=performance|balanced|high|ultra · ?t=14.5 hour · ?d=2026-12-18 date · ?w=rain · ?only=world,vehicle
 const Q = new URLSearchParams(location.search), game = new Game(), boot = document.getElementById('boot')!;
@@ -19,12 +20,14 @@ const api = {
 (async () => {
   const progress = (f: number, l: string) => { bar.style.transform = `scaleX(${f})`; label.textContent = l; };
   try {
+    // Set by tools/pack_build.py: all files come from a few large packs.
+    if (document.querySelector('meta[name=packs]')) await loadPacks(progress);
     if (Q.has('d')) { const [y, m, d] = Q.get('d')!.split('-').map(Number); game.env.date = new Date(y, m - 1, d); }
     if (Q.has('t')) game.env.hour = Number(Q.get('t'));
     await game.init(document.getElementById('view') as HTMLCanvasElement, progress, { manual: Q.has('manual'), sandbox: Q.has('sandbox'), quality: (Q.get('q') as never) ?? undefined, only: Q.get('only')?.split(',') });
     if (Q.has('w')) game.env.setWeather(Q.get('w') as Weather, true);
   } catch (e) { game.report('Start', e); label.textContent = 'Das Spiel konnte nicht gestartet werden. Bitte den Browser aktualisieren und neu laden.'; resolve(); return; }
-  const begin = (fresh: boolean) => { if (!fresh && game.save.has()) game.save.load(); game.save.active = true; game.audio.unlock(); game.start(); boot.classList.add('out'); setTimeout(() => boot.remove(), 1000); if (!game.input.isTouch) game.input.lock(); };
+  const begin = (fresh: boolean) => { const again = !fresh && game.save.has() && game.save.load(); game.save.active = true; game.audio.unlock(); game.start(); (game.ctx.systems.get('gameplay') as unknown as { begin?(f: boolean): void } | undefined)?.begin?.(!again); boot.classList.add('out'); setTimeout(() => boot.remove(), 1000); if (!game.input.isTouch) game.input.lock(); };
   if (Q.has('manual')) { boot.remove(); api.step(1 / 60); api.render(); resolve(); return; }
   if (Q.has('sandbox') || Q.has('auto')) { boot.remove(); game.start(); addEventListener('pointerdown', () => game.audio.unlock(), { once: true }); resolve(); return; }
   game.simulate(1 / 60); game.renderFrame(1 / 60); boot.classList.add('ready');

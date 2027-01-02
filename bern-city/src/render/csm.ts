@@ -9,7 +9,7 @@ export class SunCascades {
   constructor(private scene: THREE.Scene, private q: EngineQuality) {
     const n = q.cascades, D = q.shadowDistance;
     // Practical split scheme, tuned for eye height: detail within ten metres.
-    this.ends = n === 2 ? [20, D] : n === 3 ? [11, 44, D] : [8, 26, 80, D];
+    this.ends = n === 1 ? [D] : n === 2 ? [20, D] : n === 3 ? [11, 44, D] : [8, 26, 80, D];
     for (let i = 0; i < n; i++) {
       const l = new THREE.DirectionalLight(0xffffff, 1);
       l.name = `sun_cascade_${i}`; l.castShadow = true;

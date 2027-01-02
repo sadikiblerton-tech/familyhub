@@ -98,7 +98,8 @@ class Car:
         rgc = rg if rfix else A_(tg, rg); rgn = 'BODY' if rfix else 'TRUNK'; s.part(full, shr(rgc, .0015), rgn, 'glass_dark' if D.get('privacy') else 'glass', r=.001, depth=.004, off=-.002)
         # black ceramic frit band behind the glass edges
         for c, n in ((wsd, 'BODY'), (rgc, rgn)):
-            m = panel(full, F, A_(shr(c, .003), lambda x, y, z, c=c: .058 - c(x, y, z)), edge=False, off=-.0035); s.add(n, 'black_gloss', m); q = Mesh(m.V - m.N*.003, m.F[:, ::-1], -m.N); s.add(n, 'black_trim', q)
+            m = panel(full, F, A_(shr(c, .003), lambda x, y, z, c=c: (.032 if c is wsd else .058) - c(x, y, z)), edge=False, off=-.0035); s.add(n, 'black_gloss', m); q = Mesh(m.V - m.N*.003, m.F[:, ::-1], -m.N); s.add(n, 'black_trim', q)
+            e = clip(full, shr(c, .002), F); e.N = normals(F, e.V); w = lip(e, e.N, .0005, .040, 1); w.N = -w.N; w.F = w.F[:, ::-1]; s.add(n, 'black_trim', w)      # reveal between glass and pillar trim
         if 'pano' in PL and sun: s.part(full, shr(sun, .002), 'BODY', 'black_gloss', r=.0015, depth=.012, off=-.001)
         s.part(full, shr(fl, .0015), 'BODY', 'paint', depth=.012)
         # ---- front: recessed bezels, slats, lamps
@@ -177,7 +178,8 @@ class Car:
         # inner faces of pillars and window frames (seen from the cabin; the outer skin is single sided)
         if D.get('interior', True):
             gl = [sd[k] for k in s.reg if k.startswith('g_')]; yb = D.get('belt', 1.0) - .03; keep = A_(lambda x, y, z: y - yb, N_(*[shr(q, .007) for q in gl], shr(wsd, .016), shr(rg, .010)))
-            def back(cond, node): q = panel(b, Fo, cond, edge=False); q.F = q.F[:, ::-1]; q.N = -q.N; s.add(node, 'interior_soft', q)
+            bf = s.shell(dep, .012)      # fine grid: the coarse backing shell left a ragged, dashed edge along the A-pillar
+            def back(cond, node): q = panel(bf, Fo, cond, edge=False); q.F = q.F[:, ::-1]; q.N = -q.N; s.add(node, 'interior_soft', q)
             back(A_(keep, N_(*[sd[k] for k in doors], tg)), 'BODY'); back(A_(keep, tg), 'TRUNK')
             for k in doors:
                 for nm, sx in (('L', 1), ('R', -1)): back(A_(keep, sd[k], lambda x, y, z, sx=sx: np.where(x*sx > .3, inf, -inf)), ('DOOR_F' if k == 'doorF' else 'DOOR_R') + nm)
@@ -219,7 +221,7 @@ class Car:
         if 'beltline' in D:
             z = np.linspace(*D['beltline']['z'], 90); p = s.sidept(z, D['beltline']['y'](z), -.001)
             for (za, zb, nd) in D['beltline']['seg']:
-                q = p[(z > za + .003) & (z < zb - .003)]; m = sweep(q, rrect(.006, .011, .0025), up=(0, 1, 0))
+                q = p[(z > za + .003) & (z < zb - .003)]; m = sweep(q, rrect(.011, .006, .0025), up=(1, 0, 0))      # outward as reference: does not twist where the line runs down the A-pillar
                 for nm, sx in (('L', 1), ('R', -1)): s.g.add(nd + nm if nd else 'BODY', D.get('belt_mat', 'satin'), m if sx > 0 else m.mirrored())
         # roof rails
         if 'rails' in D:
@@ -275,7 +277,7 @@ class Car:
         for nm, sx, z in (('FL', 1, B.zf), ('FR', -1, B.zf), ('RL', 1, B.zr), ('RR', -1, B.zr)):
             c = (sx*t, B.R, z)
             for k, m in w.items(): s.g.add('WHEEL_'+nm, k, (m if sx > 0 else m.xf(R180)).moved(c))
-            s.g.add('HUB_'+nm, 'caliper', (cal if sx > 0 else cal.mirrored()).moved(c)); ax_ = lathe([(.03, -.03), (.03, -.35), (.02, -.36), (.0001, -.36)], 12); s.g.add('HUB_'+nm, 'dark', (ax_ if sx > 0 else ax_.mirrored()).moved(c))
+            s.g.add('HUB_'+nm, 'caliper', (cal if sx > 0 else cal.mirrored()).moved(c)); ax_ = lathe([(.03, -.03), (.03, -.35), (.02, -.36), (.0001, -.36)][::-1], 12); s.g.add('HUB_'+nm, 'dark', (ax_ if sx > 0 else ax_.mirrored()).moved(c))
     def cabin(s, *a):
         import interior; interior.build(s, *a)
 

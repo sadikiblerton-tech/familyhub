@@ -45,6 +45,8 @@ export class CameraSystem implements ISystem {
   yaw = 0; pitch = 0.12; mode: CameraMode = 'third'; subject: CameraSubject | null = null;
   /** True while photo mode or a shot owns the camera. */
   free = false; shotActive = false;
+  /** Set by the interior system in rooms: shoulder framing, and the eyes of the figure where even that has no space. */
+  rooms = false; private auto = false; private tightT = 0; private roomK = 0;
   private ctx!: GameContext; private phys!: Physics; private inp!: Input;
   private footMode: CameraMode = 'third'; private carMode: CameraMode = 'chase';
   private dist = 3; private clear = 1; private pivotY = NaN; private fov = 55; private zoom = 1; private idle = 9; private rel = { yaw: 0, pitch: 0 };
@@ -62,7 +64,7 @@ export class CameraSystem implements ISystem {
     if (s.kind === 'vehicle') { this.rel.yaw = this.rel.pitch = 0; }
   }
   setMode(m: CameraMode, blend = 0.55) {
-    const was = this.mode; this.mode = m; if (FOOT.includes(m)) this.footMode = m; else this.carMode = m;
+    this.auto = false; this.tightT = 0; const was = this.mode; this.mode = m; if (FOOT.includes(m)) this.footMode = m; else this.carMode = m;
     if (CAR.includes(m) && m !== was) { this.rel.yaw = this.rel.pitch = 0; }
     this.begin(blend); this.onMode?.(m);
   }
@@ -170,6 +172,7 @@ export class CameraSystem implements ISystem {
       p.fov = this.fov = damp(this.fov, st.fov + 5, 4, dt); return m === 'cockpit' ? 0.04 : 0.08;
     }
     const H = s.height ?? 1.75;
+    if (this.auto && m === 'first' && !this.roomy(s, dt)) { /* stays with the eyes */ } else if (this.auto) { this.setMode(this.footMode, 0.7); return this.follow(s, 0); }
     if (m === 'first') {
       if (s.eye) s.eye(p.pos, new THREE.Quaternion()); else {
         p.pos.copy(base); p.pos.y += H - 0.12; this.bob += Math.hypot(v.x, v.z) * dt * 4.1; const k = Math.min(1, sp / 2) * 0.018 * st.headBob; p.pos.y += Math.sin(this.bob) * k;
@@ -181,22 +184,39 @@ export class CameraSystem implements ISystem {
     this.pivotY = Number.isNaN(this.pivotY) || Math.abs(base.y - this.pivotY) > 2.5 ? base.y : damp(this.pivotY, base.y, car ? 10 : 9, dt);
     const head = V().set(base.x, this.pivotY + (car ? (s.height ?? 1.5) * 0.92 : H * 0.86), base.z);
     const yaw = this.yaw + (this.inp.held('lookBack') ? Math.PI : 0), cp = Math.cos(this.pitch), fwd = V().set(Math.sin(yaw) * cp, -Math.sin(this.pitch), Math.cos(yaw) * cp), right = V().set(-Math.cos(yaw), 0, Math.sin(yaw));
-    const mask = GROUP.STATIC | GROUP.CAMERA_BLOCK, side = car ? 0 : sh ? 0.48 : 0.2, r = 0.2;
+    this.roomK = damp(this.roomK, this.rooms && !car ? 1 : 0, 3, dt); const rk = this.roomK, mix = THREE.MathUtils.lerp;
+    const mask = GROUP.STATIC | GROUP.CAMERA_BLOCK, side = car ? 0 : sh ? 0.48 : mix(0.2, 0.42, rk), r = 0.2;
     // First leave the body sideways, then pull back, both against the world.
     const pv = head.clone(); if (side) { const d = this.phys.sweep(head, right, side, r, mask, s.body); pv.addScaledVector(right, Math.max(0, d - 0.02)); }
-    const want = (car ? (s.length ?? 4.5) * 0.5 + 3.1 + Math.min(1.1, sp * 0.03) : sh ? 1.35 : 2.75 + Math.min(0.5, sp * 0.08)) * st.cameraDistance * (car || !sh ? this.zoom : 1);
+    const want = (car ? (s.length ?? 4.5) * 0.5 + 3.1 + Math.min(1.1, sp * 0.03) : sh ? 1.35 : mix(2.75, 1.75, rk) + Math.min(0.5, sp * 0.08)) * st.cameraDistance * (car || !sh ? this.zoom : 1);
     this.dist = damp(this.dist, want, 3.5, dt);
     const back = fwd.clone().negate(), free = this.phys.sweep(pv, back, this.dist, r, mask, s.body) / this.dist;
     // Shorten at once, recover slowly: no clipping and no pumping behind posts.
     this.clear = free < this.clear ? Math.max(free, damp(this.clear, free, 30, dt)) : damp(this.clear, free, 2.2, dt); if (this.clear > free + 0.02) this.clear = free + 0.02;
+    // No space behind the figure: after a moment the view moves to its eyes instead of into its neck.
+    if (!car && this.rooms && dt > 0) { this.tightT = this.dist * free < 0.95 ? this.tightT + dt : Math.max(0, this.tightT - dt * 2); if (this.tightT > 0.3) { const keep = this.footMode; this.setMode('first', 0.6); this.footMode = keep; this.auto = true; this.tightT = 0; } }
     p.pos.copy(pv).addScaledVector(back, Math.max(0.25, this.dist * this.clear));
     // Inertia: the camera trails acceleration by a few centimetres.
     if (dt > 0) { const g = V().set(this.acc.x, 0, this.acc.z).multiplyScalar(car ? -0.018 : -0.012).clampLength(0, car ? 0.28 : 0.1); if (this.clear > 0.95) p.pos.add(g); }
     lookQuat(yaw, this.pitch, p.quat);
-    this.fov = damp(this.fov, st.fov + (car ? Math.min(11, sp * 0.26) : sh ? -6 : THREE.MathUtils.clamp((sp - 2.5) * 1.1, 0, 4)), 3, dt); p.fov = this.fov;
+    this.fov = damp(this.fov, st.fov + (car ? Math.min(11, sp * 0.26) : sh ? -6 : 7 * rk + THREE.MathUtils.clamp((sp - 2.5) * 1.1, 0, 4)), 3, dt); p.fov = this.fov;
     return car ? 0.25 : 0.15;
   }
 
+  /** True when an automatic first-person view can return to the chosen one: outside rooms at once, in rooms after steady free space. */
+  private roomy(s: CameraSubject, dt: number) {
+    if (!this.rooms) return true; const b = s.position(V()); b.y += (s.height ?? 1.75) * 0.86; const back = V().set(-Math.sin(this.yaw), 0.1, -Math.cos(this.yaw)).normalize();
+    this.tightT = this.phys.sweep(b, back, 2.1, 0.25, GROUP.STATIC | GROUP.CAMERA_BLOCK, s.body) > 1.95 ? this.tightT + dt : 0; if (this.tightT < 1.6) return false; this.tightT = 0; return true;
+  }
+  /**
+   * Shot from the side for movements of the body at a fixed place (getting into a car): takes the candidate with the clearest sight.
+   * Returns false when none has room; the running view stays then.
+   */
+  side(look: THREE.Vector3, places: THREE.Vector3[], o: { fov?: number; blend?: number; body?: RAPIER.RigidBody; min?: number } = {}): boolean {
+    let best: THREE.Vector3 | null = null, bs = o.min ?? 1.7; const mask = GROUP.STATIC | GROUP.CAMERA_BLOCK | GROUP.VEHICLE;
+    places.forEach((q, i) => { const d = V().copy(q).sub(look), l = d.length(); d.divideScalar(l); const c = Math.min(l, this.phys.sweep(look, d, l, 0.22, mask, o.body)) - 0.05, score = c - i * 0.12 + (c > l - 0.1 ? 0.5 : 0); if (score > bs) { bs = score; best = V().copy(look).addScaledVector(d, c); } });
+    if (!best) return false; this.shot({ pos: best, look: look.clone(), fov: o.fov ?? 52, blend: o.blend ?? 1.1, drift: 0.008 }); return true;
+  }
   private fly(dt: number) {
     const m = this.inp.rawMove(), p = this.pose; lookQuat(this.flyYaw, this.flyPitch, p.quat, this.flyRoll);
     const f = V().set(0, 0, -1).applyQuaternion(p.quat), r = V().set(1, 0, 0).applyQuaternion(p.quat), sp = this.inp.raw('ShiftLeft') ? 14 : 3.5;

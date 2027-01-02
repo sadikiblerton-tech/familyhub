@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
 import type { IAssets } from './types';
+import { imageUrl } from './packs';
 
 /** Resolves paths relative to the deployed folder, so "world/x.json" and "/world/x.json" both work. */
 export function resolveUrl(url: string): string {
@@ -17,7 +18,7 @@ export class Assets implements IAssets {
   private texLoader = new THREE.TextureLoader();
   private cache = new Map<string, Promise<unknown>>();
   bytes = 0; pending = 0;
-  constructor(renderer: THREE.WebGLRenderer, private anisotropy: number) {
+  constructor(renderer: THREE.WebGLRenderer, private anisotropy: number, /** Uncompressed JPEG maps are halved until they fit; phones pay four bytes per texel for them. */ private maxImage = 4096) {
     this.ktx2.setTranscoderPath(resolveUrl('engine/basis/')).detectSupport(renderer);
     this.gltfLoader.setKTX2Loader(this.ktx2);
     this.gltfLoader.setMeshoptDecoder(MeshoptDecoder as never);
@@ -55,7 +56,12 @@ export class Assets implements IAssets {
   }
   texture(url: string, opts: { srgb?: boolean; repeat?: boolean } = {}): Promise<THREE.Texture> {
     return this.once(`t:${url}:${opts.srgb}:${opts.repeat}`, async () => {
-      const t = await (/\.ktx2$/i.test(url) ? this.ktx2.loadAsync(resolveUrl(url)) : this.texLoader.loadAsync(resolveUrl(url)));
+      const t = await (/\.ktx2$/i.test(url) ? this.ktx2.loadAsync(resolveUrl(url)) : this.texLoader.loadAsync(imageUrl(resolveUrl(url))));
+      const im = t.image as HTMLImageElement | undefined;
+      if (/\.jpe?g$/i.test(url) && im && im.width > this.maxImage) {
+        const k = 1 / 2 ** Math.ceil(Math.log2(im.width / this.maxImage)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+        const g = c.getContext('2d')!; g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height); t.image = c;
+      }
       if (opts.srgb) t.colorSpace = THREE.SRGBColorSpace;
       else if (!/\.ktx2$/i.test(url)) t.colorSpace = THREE.NoColorSpace;
       if (opts.repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;

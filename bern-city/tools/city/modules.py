@@ -71,6 +71,8 @@ def loggia(lod=0, left=True, renov=False, open_=False):
     col = FR if not renov else '#4a4540'
     if not open_: wall(m, -w2, w2, 0, top, 0, hole, PLA if not renov else 'wood', lod=lod, tint=wc, p1=0 if renov else 1)
     if open_: pass
+    else: back(m, -SL, top + .05, -.34)
+    if open_: pass
     elif lod == 2: window(m, *hole[0], -.1, 2, idx=1)
     else:
         window(m, d0, .02, d1, 2.3, -.1, lod, (1,), col, door=True, idx=0); window(m, a0, hole[1][1], a1, 2.3, -.1, lod, (1.15, .85) if not renov else (1, 1), col, sill=not renov, idx=1, door=renov)
@@ -138,7 +140,7 @@ def shop(lod=0, v=0):
     if v == 1: holes = [(-1.2, 1.55, 1.2, 2.25)]
     if v == 2: holes = [(-1.35, 0.02, 1.35, 2.25)]
     if v == 3: holes = [(-.95, .0, .95, 2.35)]
-    wall(m, -w2, w2, -SL, h - SL, 0, holes, SMO if v in (0, 3) else PLA, t=.2, lod=lod, tint='#cfcac0' if v in (0, 3) else '#e3dfd5', p1=1); a, b, c, d = holes[0]
+    wall(m, -w2, w2, -SL, h - SL, 0, holes, SMO if v in (0, 3) else PLA, t=.2, lod=lod, tint='#cfcac0' if v in (0, 3) else '#e3dfd5', p1=1); a, b, c, d = holes[0]; back(m, -SL, h - SL, -.42)
     if v == 2:
         m.box(a, b, -.2, c, d, -.16, PNT, r=0, faces='Z', kind=ACCENT, p1=2)
         if lod == 0:
@@ -148,6 +150,9 @@ def shop(lod=0, v=0):
     if v == 0:
         m.box(-w2, 2.42, 0, w2, 2.52, .9, SMO, r=.01 if lod == 0 else 0, faces='xXyYZ', tint='#c4bfb4')
     return m
+def back(m, y0, y1, z):
+    """Dark plane behind a module; closes joints and slits."""
+    w2 = W / 2 + .03; m.quad((-w2, y0, z), (w2, y0, z), (w2, y1, z), (-w2, y1, z), 'rubber', tint='#2b2a28')
 def panelwin(lod=0, v=0):
     """Precast wall panel with a window; v 0 wide, 1 kitchen and bath, 2 narrow, 3 blind panel, 4 french window."""
     m = Mesh(); w2 = W / 2; g = .008; y0, y1 = -SL, H - SL; holes = {0: [(-1.05, .85, 1.05, 2.22)], 1: [(-1.35, .95, .1, 2.22), (.75, 1.3, 1.35, 2.22)], 2: [(-.55, .85, .55, 2.22)], 3: [], 4: [(-.95, .04, .95, 2.26)]}[v]
@@ -156,6 +161,7 @@ def panelwin(lod=0, v=0):
         for a in ((-w2, y0, -w2 + g, y1), (w2 - g, y0, w2, y1), (-w2 + g, y0, w2 - g, y0 + g), (-w2 + g, y1 - g, w2 - g, y1)): m.quad((a[0], a[1], -.018), (a[2], a[1], -.018), (a[2], a[3], -.018), (a[0], a[3], -.018), 'rubber', tint='#4b4944')
     else: m.quad((-w2, y0, -.018), (w2, y0, -.018), (w2, y1, -.018), (-w2, y1, -.018), 'rubber', tint='#4b4944') if lod == 1 and not holes else None
     for i, h in enumerate(holes): window(m, *h, -.1, lod, (1, 1) if h[2] - h[0] > 1.3 else (1,), idx=i + 5, door=v == 4, blind=h[1] < 1.2)
+    back(m, y0 - .03, y1 + .03, -.34)
     if v == 4 and lod < 2: rail_rods(m, -.98, .98, .0, 1.0, .05, '#6f7477', lod)
     return m
 def small_balcony(lod=0):
@@ -167,7 +173,7 @@ def small_balcony(lod=0):
 def cellar(lod=0, v=0):
     """Ground storey 2.28 m: v0 cellar window, v1 steel door, v2 louvred bike room, v3 glazed hall."""
     m = Mesh(); w2 = W / 2; h = 2.28 - SL; t = '#cfcabf'; holes = {0: [(-.75, 1.3, .75, 1.85)], 1: [(-.5, .0, .5, 2.02)], 2: [(-1.4, .25, 1.4, 1.95)], 3: [(-1.5, .05, 1.5, 2.02)]}[v]
-    wall(m, -w2, w2, -.6, h, 0, holes, CON, t=.2, lod=lod, tint=t, p1=1); z = -.14; a, b, c, d = holes[0]
+    wall(m, -w2, w2, -.6, h, 0, holes, CON, t=.2, lod=lod, tint=t, p1=1); back(m, -.6, h + .45, -.52); z = -.14; a, b, c, d = holes[0]
     if v == 0:
         window(m, a, b, c, d, z, lod, (1, 1), '#8b8f90', blind=False, idx=9)
         if lod == 0: [m.box(x - .007, b, -.05, x + .007, d, -.036, PNT, r=0, faces='xXzZ', tint='#6f7477') for x in np.linspace(a + .1, c - .1, 12)]

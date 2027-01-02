@@ -178,7 +178,7 @@ def paint(B, uvF, faces, size, look, ao_mesh=None, detail=1.0, ao_rays=32):
     al *= (1 + .045 * mot + .035 * mot2 + .03 * fine)[..., None]
     mulred = lambda k, c: 1 + np.clip(k, 0, 1)[..., None] * (np.array(c, np.float32) - 1)
     nose_y, mouth_y = landmarks(B); nose_y = (nose_y - e[1]) / hs; mouth_y = (mouth_y - e[1]) / hs
-    blood = (.8 * g(.040, -.034, .020, .018) + .8 * g(0, nose_y, .016, .014) + .35 * g(0, mouth_y - .035, .02, .012) + .7 * ears + .25 * g(ex / hs, .012, .018, .008)) * look.red
+    blood = (.8 * g(.040, -.034, .020, .018) + .8 * g(0, nose_y, .016, .014) + .35 * g(0, mouth_y - .035, .02, .012) + .7 * ears + .25 * g(ex / hs, .012, .018, .008)) * min(look.red, 1.05)
     blood = blood * (1 + .5 * mot2)
     al *= mulred(blood * .75, (1.0, .80, .79))
     al *= mulred(hand * (.35 + .5 * np.clip(mot2, 0, 1)), (1.0, .90, .88))
@@ -189,7 +189,7 @@ def paint(B, uvF, faces, size, look, ao_mesh=None, detail=1.0, ao_rays=32):
     d, r = worley(p, 330, sd + 3); al *= mulred(sstep(.20, .08, d) * (r > 1 - .25 * look.freckle) * (.4 + .6 * sstep(-.2, .4, mot)), (.90, .84, .80))
     d, r = worley(p, 42, sd + 4); al *= mulred(sstep(.055, .03, d) * (r > .86), (.55, .42, .38))
     if look.age > 55:
-        d, r = worley(p, 95, sd + 5); al *= mulred(sstep(.35, .15, d + .1 * mot2) * (r > .80) * .6, (.80, .68, .58))
+        d, r = worley(p, 95, sd + 5); al *= mulred(sstep(.35, .15, d + .1 * mot2) * (r > .88) * .38, (.84, .74, .66))
     # lips
     lc = np.array(look.lips, np.float32); ly = p[..., 1]
     la = lc * (1 + .07 * mot2 + .05 * noise3(p * [1, .25, 1], 1300, sd + 11))[..., None]
@@ -211,7 +211,7 @@ def paint(B, uvF, faces, size, look, ao_mesh=None, detail=1.0, ao_rays=32):
     # scalp below the hair
     sc = hair_region(B, p, look) * isface if look.hairline != 'bald' else 0 * X
     d, r = worley(p, 1000, sd + 31); k = (sc * (.62 + .38 * sstep(.5, .2, d)) * (.92 if not look.grey else .7))[..., None]
-    al = al * (1 - k) + (hair * .75 + .03) * k
+    al = al * (1 - k) + (hair * .80 + .02) * k
     # nails
     al = al * (1 - .6 * nails[..., None]) + np.array(look.tone) * [1.04, .94, .93] * .6 * nails[..., None]
     al *= (1 - .42 * (1 - np.clip(AO, 0, 1)**1.0))[..., None] * mulred(1 - np.clip(AO, 0, 1), (1.03, .97, .96))
@@ -223,7 +223,7 @@ def paint(B, uvF, faces, size, look, ao_mesh=None, detail=1.0, ao_rays=32):
     al = np.asarray(img, np.float32) / 255
     # ---- relief (metres)
     d, _ = worley(p, 850, sd + 41); d2, _ = worley(p, 1500, sd + 42)
-    porek = .35 + .9 * g(.030, -.030, .024, .022) + .9 * g(0, nose_y + .01, .016, .024) + .3 * g(0, .045, .05, .02)
+    porek = .55 + 1.1 * g(.030, -.030, .024, .022) + .9 * g(0, nose_y + .01, .016, .024) + .3 * g(0, .045, .05, .02)
     h = -2.6e-5 * sstep(.45, .1, d) * porek - 1.0e-5 * sstep(.5, .1, d2) + 1.6e-5 * fbm(p, 1500, 2, sd + 43) + 3e-5 * fbm(p, 420, 2, sd + 44)
     ag = np.clip((look.age - 22) / 45, 0, 1.3)
     q = p * [1, 1, 1]; wv = Y / hs + .004 * noise3(p, 45, sd + 45)
@@ -249,7 +249,7 @@ def paint(B, uvF, faces, size, look, ao_mesh=None, detail=1.0, ao_rays=32):
                 al *= mulred(w * .35, (1.0, .88, .86))
     h += brd * look.beard * 2.5e-5 * sstep(.5, .15, worley(p, 950, sd + 21)[0]) * 1.5
     nm = height_to_normal(h * detail, p, M)
-    ro = .56 - .10 * g(0, .0, .018, .05) - .07 * g(0, .045, .045, .02) - .05 * g(.035, -.025, .02, .015) + .05 * mot2 + .03 * fine
+    ro = .54 + .05 * sstep(.45, .1, d) * porek - .10 * g(0, .0, .018, .05) - .07 * g(0, .045, .045, .02) - .05 * g(.035, -.025, .02, .015) + .05 * mot2 + .03 * fine
     ro = ro * (1 - lips) + .40 * lips; ro = ro * (1 - nails) + .32 * nails; ro += .10 * brd * look.beard + .08 * hand * (1 - nails) + .2 * sc
     orm = np.stack([np.clip(AO, 0, 1), np.clip(ro, .25, 1), np.zeros_like(ro)], -1)
     return dict(albedo=to8(dilate(al, M)), normal=enc_normal(dilate(nm, M)), orm=to8(dilate(orm, M)), mask=M)

@@ -63,7 +63,7 @@ def smooth_path(pts, n=40, closed=False):
     t = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
     q = CubicSpline(t, p, bc_type='periodic' if closed else 'natural')(np.linspace(0, t[-1], n + 1 if closed else n)); return q[:-1] if closed else q
 def lathe(prof, n=64, axis='x', sharp=25, uv=False, urep=1):
-    """prof [(r, a)] revolved about x. Normals split where the profile turns more than `sharp` degrees."""
+    """prof [(r, a)] revolved about x. Normals split where the profile turns more than `sharp` degrees. The outside lies to the left of increasing a: run the profile from -a to +a."""
     p = np.array(prof, float); segs = np.diff(p, axis=0); L = np.linalg.norm(segs, axis=1); sn = np.c_[segs[:, 1], -segs[:, 0]] / (L[:, None] + 1e-12)
     rows = []; 
     for i in range(len(segs)):
@@ -95,7 +95,7 @@ def wheel(R=.318, W=.215, rimr=.2165, style=0, n=5, h=.0045, lod=0, hubcap=False
     for cc in (.50, .17, -.17, -.50): tread += [(R + .0004*(1-abs(cc)), (cc + .050)*b), (R - .0068, (cc + .038)*b), (R - .0068, (cc - .038)*b), (R + .0004*(1-abs(cc)), (cc - .050)*b)]
     tread += [(R - .0015, -b*.76)]
     prof = half + tread + [(r, -a) for r, a in half[::-1]]
-    parts['tire'] = lathe(prof, 72, uv=True, urep=2)
+    parts['tire'] = lathe(prof[::-1], 72, uv=True, urep=2); parts['tire'].UV[:, 1] = 1 - parts['tire'].UV[:, 1]
     # barrel
     parts['rim'] = [lathe([(rimr + .010, b*.80), (rimr + .0115, b*.865), (rimr + .007, b*.89), (rimr - .003, b*.875), (rimr - .010, b*.82), (rimr - .013, b*.70)], 64, sharp=50)]
     parts['rim_dark'] = [lathe([(rimr - .013, b*.70), (rimr - .022, b*.45), (rimr - .024, 0), (rimr - .020, -b*.7), (rimr + .008, -b*.88)], 48, sharp=50)]
@@ -124,13 +124,13 @@ def wheel(R=.318, W=.215, rimr=.2165, style=0, n=5, h=.0045, lod=0, hubcap=False
         r_ = clip(m, front); d_ = clip(m, lambda x, y, z: -front(x, y, z))
         for q, mt in ((r_, 'rim'), (d_, 'rim_dark')): q.N = grad(F, q.V); q.N /= np.linalg.norm(q.N, axis=1, keepdims=True); parts[mt].append(q)
     else: parts['rim'].append(m)
-    hx = face(0.); cp = lathe([(0.0001, hx + .004), (.018, hx + .0035), (.026, hx + .0015), (.0285, hx - .004)], 32, sharp=60); parts['chrome'] = cp
-    k5 = 2*np.pi/5; bolts = [lathe([(.0001, hx - .012), (.0065, hx - .012), (.0078, hx - .0135), (.008, hx - .03)], 6, sharp=20).moved((0, .052*np.cos(i*k5 - .63), .052*np.sin(i*k5 - .63))) for i in range(5)] if style < 3 else []
+    hx = face(0.); cp = lathe([(0.0001, hx + .004), (.018, hx + .0035), (.026, hx + .0015), (.0285, hx - .004)][::-1], 32, sharp=60); parts['chrome'] = cp
+    k5 = 2*np.pi/5; bolts = [lathe([(.0001, hx - .012), (.0065, hx - .012), (.0078, hx - .0135), (.008, hx - .03)][::-1], 6, sharp=20).moved((0, .052*np.cos(i*k5 - .63), .052*np.sin(i*k5 - .63))) for i in range(5)] if style < 3 else []
     parts['satin'] = join(bolts) if bolts else None
     dr = rimr * .70
-    parts['disc'] = lathe([(.05, .012), (.078, .012), (.0785, -.004), (dr - .002, -.004), (dr, -.006), (dr, -.014)], 56, sharp=30)
-    parts['disc'] = join([parts['disc'], lathe([(dr, -.018), (dr, -.026), (dr - .002, -.028), (.07, -.028)], 56, sharp=30)])
-    parts['dark'] = lathe([(dr - .004, -.014), (dr - .004, -.018)], 40)
+    parts['disc'] = lathe([(.05, .012), (.078, .012), (.0785, -.004), (dr - .002, -.004), (dr, -.006), (dr, -.014)][::-1], 56, sharp=30)
+    parts['disc'] = join([parts['disc'], lathe([(dr, -.018), (dr, -.026), (dr - .002, -.028), (.07, -.028)][::-1], 56, sharp=30)])
+    parts['dark'] = lathe([(dr - .004, -.014), (dr - .004, -.018)][::-1], 40)
     return {k: (join(v) if isinstance(v, list) else v) for k, v in parts.items() if v is not None}
 def caliper(rimr=.2165, h=.005):
     dr = rimr * .70

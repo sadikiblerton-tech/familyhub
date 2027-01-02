@@ -146,7 +146,7 @@ def plant(S,node,x,y,z,kind='monstera',h=1.1,pot=.17,seed=1,pottint=C(214,206,19
         for k in range(N):
             a=k*2.4+r.uniform(-.3,.3); rr=r.uniform(.12,.42)*h*.9; top=h*(.45+.55*r.random()**.7); pts=bend([(0,ph-.06,0),(math.sin(a)*rr*.25,top*.75,math.cos(a)*rr*.25),(math.sin(a)*rr,top,math.cos(a)*rr)],.25,10); st.append(tube(pts,np.linspace(.007,.004,len(pts)),7)); L=r.uniform(.20,.34)*min(1.1,h); m=monst(L,r).rot('x',r.uniform(10,40)).rot('y',math.degrees(a)+r.uniform(-20,20)).move(*pts[-1]); lv.append(m.tint(C(52,88,50)*r.uniform(.75,1.4)))
     if st: S.add(node,'plain',[m.move(x,y,z) for m in st],C(92,92,58) if kind=='monstera' else C(104,84,64),.7)
-    S.add(node,'leaf',join([m.move(x,y,z) for m in lv]),None,.38)
+    S.add(node,'leaf',join([m.move(x,y,z) for m in lv]),None,.58)
 def monst(L,r):
     """Split leaf: heart-shaped outline with cuts towards the midrib."""
     n=61; a=np.linspace(-PI,PI,n); rad=L*.56*(1+.18*np.cos(a))*(1-.35*np.exp(-((abs(a)-PI)/.35)**2)); cut=np.clip(np.cos(a*9.0+.4),0,1)**4*(abs(a)>.35)*(abs(a)<2.7); q=np.array([0,.35,.62,.84,1.]); G=[]

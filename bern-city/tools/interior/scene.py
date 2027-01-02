@@ -26,14 +26,15 @@ class Scene:
         o,u,v=(np.asarray(a,float) for a in(o,u,v)); lu,lv=np.linalg.norm(u),np.linalg.norm(v); eu,ev=u/lu,v/lv; n=np.cross(eu,ev)
         k=dict(node=node,o=o,u=u,v=v,n=n,lu=lu,lv=lv,dens=dens) if chart is None else s.charts[chart]
         if chart is None: s.charts.append(k); chart=len(s.charts)-1
-        us=sorted({0,lu,*[min(max(a,0),lu) for h in holes for a in h[:2]]}); pcs=[]
+        # one grid for the whole wall: no T-junctions, and a small overlap at the outer border so that corners stay closed
+        clean=lambda v,L: [x for i,x in enumerate(sorted({0.,float(L),*[round(min(max(a,0),L),6) for a in v]})) ]
+        us=clean([a for h in holes for a in h[:2]],lu); vs=clean([a for h in holes for a in h[2:4]],lv); pcs=[]; e=.002 if node=='GARAGE' else .0007; X=lambda a,L: -e if a<=0 else L+e if a>=L-1e-9 else a
         for a,b in zip(us,us[1:]):
-            if b-a<1e-6: continue
-            m=(a+b)/2; cuts=sorted([(max(h[2],0),min(h[3],lv)) for h in holes if h[0]-1e-6<m<h[1]+1e-6]); y=0
-            for c,d in cuts:
-                if c-y>1e-6: pcs.append((a,b,y,c))
-                y=max(y,d)
-            if lv-y>1e-6: pcs.append((a,b,y,lv))
+            for c,d in zip(vs,vs[1:]):
+                if b-a<1e-5 or d-c<1e-5: continue
+                x,y=(a+b)/2,(c+d)/2
+                if any(h[0]<x<h[1] and h[2]<y<h[3] for h in holes): continue
+                pcs.append((X(a,lu),X(b,lu),X(c,lv),X(d,lv)))
         ax=int(np.argmax(abs(n))); wu,wv=[(2,1),(0,2),(0,1)][ax]
         for a,b,c,d in pcs:
             p=np.array([o+eu*x+ev*y for x,y in((a,c),(b,c),(b,d),(a,d))]); uv=p[:,[wu,wv]] if uvo is None else p[:,[wu,wv]]-np.array(uvo); uv=uv[:,::-1] if rot else uv

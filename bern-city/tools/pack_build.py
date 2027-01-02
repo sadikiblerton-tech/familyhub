@@ -1,6 +1,7 @@
+# Packs a finished `vite build` (dist/) into out/ with files of at most 15 MB. Run in bern-city/: python3 tools/pack_build.py
 import os,json,shutil,mimetypes,struct
 D='dist';O='out';shutil.rmtree(O,ignore_errors=True);os.makedirs(O+'/packs')
-shutil.copytree(D+'/assets',O+'/assets');shutil.copy(D+'/index.html',O)
+shutil.copytree(D+'/assets',O+'/assets');open(O+'/index.html','w').write(open(D+'/index.html').read().replace('<head>','<head>\n<meta name="packs" content="1">',1))
 M={'.json':'application/json','.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.js':'text/javascript','.wasm':'application/wasm'}
 packs=[];files={};cur=bytearray(b'BERNCITY PACK 1\n')
 def flush():

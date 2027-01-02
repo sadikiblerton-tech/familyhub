@@ -50,3 +50,6 @@ Lamp channels: 1 head, 2 DRL, 3 tail, 4 brake, 5 blink L, 6 blink R, 7 reverse, 
 Physics: four ray-cast wheels per car on a Rapier body, spring/damper/anti-roll bar, combined-slip tyre, friction by surface, wetness and snow, petrol curve + electric motor, automatic gearbox, ABS, TCS, ESC, steering limited by speed, static friction at rest.
 
 Paint: base + metallic flakes + clearcoat, dirt from uniforms, water beads in rain. `env.registerWet` is called for paint and detail.
+
+## Ein- und Aussteigen (`src/gameplay/entry.ts`)
+Zustände `foot → approach → enter → (shift) → drive → exit`. Der Weg zum Auto kommt aus `path.ts` (25-cm-Gitter). Alle Ziele für Hände, Füsse und Becken sind Anker (`A_*`) im Koordinatensystem des Autos; die Zeitkurven sind monotone Splines. `clearance()` prüft den Platz für die Tür auf beiden Seiten. Nur der Kombi ist darauf abgestimmt. Ein stehendes Auto wird gehalten, bis Gas kommt.

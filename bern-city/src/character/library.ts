@@ -21,13 +21,14 @@ export class CharacterLibrary {
     let p = this.scenes.get(id); if (!p) { p = this.ctx.assets.gltf(`${DIR}${id}.glb`).then((g) => { finishMaterials(g.scene, this.ctx); return g.scene; }); this.scenes.set(id, p); } return p;
   }
   /** A new person: 'player' or an id from `people`. `tint` recolours the clothing slightly. */
-  async create(id: string, opt: RigOptions & { tint?: THREE.ColorRepresentation } = {}): Promise<CharacterRig> {
-    const src = await this.scene(id), obj = cloneSkinned(src) as THREE.Group; obj.name = id;
+  async create(id: string, opt: RigOptions & { tint?: THREE.ColorRepresentation; /** Own hair and skin materials, recoloured per person. */ own?: boolean } = {}): Promise<CharacterRig> {
+    const src = await this.scene(id), obj = cloneSkinned(src) as THREE.Group; obj.name = id; const own = new Map<string, THREE.MeshStandardMaterial>();
     obj.traverse((o) => {
       const m = o as THREE.SkinnedMesh; if (!m.isMesh) return;
       // One generous sphere instead of a per-frame bound over all skinned vertices; covers sitting, lying and reaching.
       if (m.isSkinnedMesh) { m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.35); m.boundingBox = new THREE.Box3(new THREE.Vector3(-1.2, -0.3, -1.2), new THREE.Vector3(1.2, 2.2, 1.2)); }
       m.castShadow = !/eye|teeth/.test(m.name); m.receiveShadow = true; if (/_lod1$/.test(m.name)) m.visible = false;
+      const nm = (m.material as THREE.Material).name; if (opt.own && (nm === 'hair' || nm === 'skin')) { const key = nm, c = own.get(key) ?? (m.material as THREE.MeshStandardMaterial).clone(); if (!own.has(key)) { own.set(key, c); m.material = c; finishMaterials(m, this.ctx); } m.material = c; }
       if (opt.tint !== undefined && (m.material as THREE.Material).name === 'cloth') { const c = (m.material as THREE.MeshStandardMaterial).clone(); c.color.set(opt.tint); m.material = c; finishMaterials(m, this.ctx); }
     });
     const box = new CharacterRig(obj, this.anims, { physics: this.ctx.physics, ...opt }); return box;

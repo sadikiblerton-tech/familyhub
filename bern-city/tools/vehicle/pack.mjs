@@ -22,10 +22,16 @@ function weld(p) {
   keep.forEach((s, d) => { for (let c = 0; c < 3; c++) { o.pos[d * 3 + c] = p.pos[s * 3 + c]; o.nrm[d * 3 + c] = p.nrm[s * 3 + c]; } if (uvUse) { o.uv[d * 2] = p.uv[s * 2]; o.uv[d * 2 + 1] = p.uv[s * 2 + 1]; } });
   for (let i = 0; i < p.idx.length; i += 3) { const a = re[p.idx[i]], b = re[p.idx[i + 1]], c = re[p.idx[i + 2]]; if (a !== b && b !== c && a !== c) o.idx.push(a, b, c); } o.idx = new Uint32Array(o.idx); return o;
 }
+/** Evens out the small ripples of the marched surface in the normals of the paint; creases (more than about 20 degrees) stay sharp. */
+function smoothNormals(p, rounds = 8) {
+  const n = p.pos.length / 3, E = new Set(), ed = []; for (let i = 0; i < p.idx.length; i += 3) for (let k = 0; k < 3; k++) { const a = p.idx[i + k], b = p.idx[i + (k + 1) % 3], key = Math.min(a, b) * n + Math.max(a, b); if (!E.has(key)) { E.add(key); ed.push(a, b); } }
+  let N = p.nrm; for (let r = 0; r < rounds; r++) { const S = Float32Array.from(N, (v) => v * 2); for (let i = 0; i < ed.length; i += 2) { const a = ed[i] * 3, b = ed[i + 1] * 3, d = N[a] * N[b] + N[a + 1] * N[b + 1] + N[a + 2] * N[b + 2]; if (d < .94) continue; for (let c = 0; c < 3; c++) { S[a + c] += N[b + c]; S[b + c] += N[a + c]; } } for (let i = 0; i < n; i++) { const l = Math.hypot(S[i * 3], S[i * 3 + 1], S[i * 3 + 2]) || 1; for (let c = 0; c < 3; c++) S[i * 3 + c] /= l; } N = S; }
+  p.nrm = N; return p;
+}
 function simplify(p, err) {
   const c = p.uv ? 5 : 3, n = p.pos.length / 3, at = new Float32Array(n * c); for (let i = 0; i < n; i++) { at.set(p.nrm.subarray(i * 3, i * 3 + 3), i * c); if (p.uv) at.set(p.uv.subarray(i * 2, i * 2 + 2), i * c + 3); }
   // attribute error is scaled by mesh extent inside meshopt when ErrorAbsolute is used: weights are in metres per unit normal change
-  const k = p.mat === 'paint' || p.mat === 'glass' ? .034 : .011, w = p.uv ? [k, k, k, .25, .25] : [k, k, k]; return MeshoptSimplifier.simplifyWithAttributes(p.idx, p.pos, 3, at, c, w, null, 0, err, ['ErrorAbsolute', 'Prune'])[0];
+  const k = p.mat === 'paint' || p.mat === 'glass' ? .060 : .011, w = p.uv ? [k, k, k, .25, .25] : [k, k, k]; return MeshoptSimplifier.simplifyWithAttributes(p.idx, p.pos, 3, at, c, w, null, 0, err, ['ErrorAbsolute', 'Prune'])[0];
 }
 const boxUV = (pos, nrm, s) => { const n = pos.length / 3, u = new Float32Array(n * 2); for (let i = 0; i < n; i++) { const a = [0, 1, 2].map(c => Math.abs(nrm[i * 3 + c])), m = a.indexOf(Math.max(...a)); u[i * 2] = pos[i * 3 + (m === 0 ? 2 : 0)] / s; u[i * 2 + 1] = pos[i * 3 + (m === 1 ? 2 : 1)] / s; } return u; };
 
@@ -41,7 +47,7 @@ function occlusion(groups, world, byName) {
 }
 export async function pack(name, T = DEFAULT[name]) {
   const raw = readRaw(path.join(root, 'test-out/vehicle', name + '_raw.glb')); const M = Object.fromEntries(raw.j.materials.map(m => [m.name, m])); const report = [];
-  const src = raw.nodes.map(n => ({ ...n, prims: n.prims.map(weld) })); const byName = Object.fromEntries(src.map((n, i) => [n.name, i])); const world = src.map(() => [0, 0, 0]); const par = src.map(() => -1); src.forEach((n, i) => (n.children ?? []).forEach(c => par[c] = i)); src.forEach((_, i) => { let k = i; while (k >= 0) { for (let c = 0; c < 3; c++) world[i][c] += src[k].translation?.[c] ?? 0; k = par[k]; } });
+  const src = raw.nodes.map(n => ({ ...n, prims: n.prims.map(weld).map(p => p.mat === 'paint' ? smoothNormals(p) : p) })); const byName = Object.fromEntries(src.map((n, i) => [n.name, i])); const world = src.map(() => [0, 0, 0]); const par = src.map(() => -1); src.forEach((n, i) => (n.children ?? []).forEach(c => par[c] = i)); src.forEach((_, i) => { let k = i; while (k >= 0) { for (let c = 0; c < 3; c++) world[i][c] += src[k].translation?.[c] ?? 0; k = par[k]; } });
   for (let lod = 0; lod < 3; lod++) {
     const items = []; src.forEach((n, i) => n.prims.forEach(p => { const cl = CLASS[p.mat] ?? [1.5, 2]; const big = !['kombi'].includes(name); if (cl[1] <= lod && cl[1] < 9) return; if (big && lod === 0 && ['seam', 'interior_ambient'].includes(p.mat)) return; if (big && lod === 1 && p.mat.startsWith('interior') && !['interior_fabric', 'interior_leather', 'interior_soft', 'interior_dash'].includes(p.mat)) return; if (lod && ['PEDAL_GAS', 'PEDAL_BRAKE', 'MIRROR_C', 'SCREEN_CLUSTER', 'SCREEN_CENTER'].includes(n.name)) return; if (lod === 2 && ['STEER', 'HUB_FL', 'HUB_FR', 'HUB_RL', 'HUB_RR', 'WIPER_L', 'WIPER_R'].includes(n.name)) return; items.push({ node: i, p, mul: (n.name === 'STEER' ? .3 : 1) * cl[0] * (big && /interior/.test(p.mat) ? 2.2 : 1) * (lod === 2 && p.mat === 'glass' ? 1 : 1) }); }));
     let lo = 2e-5, hi = lod === 2 ? .25 : .05, best = null; const target = T[lod];

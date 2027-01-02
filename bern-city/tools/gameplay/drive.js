@@ -1,0 +1,3 @@
+// Close looks at the seated driver. window.SHEET = {views:[[label,pos,look,fov,steer]], cols, rows}
+const S = await import('/tools/gameplay/stage.js'); const o = window.SHEET ?? {}; const { E, P, car } = await S.init(g, o.kind ?? 'kombi'); E.place(car); g.step(.8, false); S.sheet(o.cols ?? 3, o.rows ?? 2);
+for (const [l, a, b, f, steer, door] of o.views) { if (steer !== undefined) { const upd = car.phys; for (let q = 0; q < 70; q++) { ctx.input.inject({ drive: { steer, throttle: 0, brake: 0 } }); g.step(1 / 60, false); } void upd; } if (door) car.door('DOOR_FL', 1); g.step(1 / 60, false); S.view(a, b, f); S.snap(l); } S.show(); const p = E.probe; return [car.phys.steerAngle, p?.hand, p?.seat, E.belt.mesh.visible];

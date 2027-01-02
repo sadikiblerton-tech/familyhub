@@ -1,7 +1,8 @@
 #!/bin/bash
-# All light bakes, one after the other (run in background). bake.sh <groups> ; arguments: "0 1"
+# All light bakes, one after the other (run in the background). bake.sh [all|vtx] ; lightmaps only depend on walls and large furniture
 cd "$(dirname "$0")/../.."
-for g in ${1:-0 1}; do for l in sky sun lamp; do
-  python tools/interior/bake.py $l $g lm ${2:-48}; python tools/interior/bake.py $l $g vtx ${3:-64}
-  [ $g = 0 ] && python tools/interior/bake.py $l 0 door ${3:-64}
-done; done; echo FERTIG
+source /home/user/venv-bern/bin/activate
+B="python tools/interior/bake.py"
+if [ "${1:-all}" = all ] || [ "$1" = lm ]; then $B sky 0 lm 80; $B sun 0 lm 40; $B lamp 0 lm 24; for l in sky sun lamp; do $B $l 1 lm 32; done; fi
+[ "$1" = lm ] && echo FERTIG && exit
+$B sky 0 vtx 96; $B sun 0 vtx 48; $B lamp 0 vtx 32; for l in sky sun lamp; do $B $l 0 door 64; $B $l 1 vtx 48; done; echo FERTIG

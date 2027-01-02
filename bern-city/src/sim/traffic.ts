@@ -74,8 +74,10 @@ export class TrafficSystem implements ISystem {
   }
   update(): void { this.draw(); }
   private draw(): void {
-    const F = this.fleet, e = this.ctx.env, c = this.ctx.camera, head = this.dark() ? 15 * (1 - e.night * .55) : 7, tail = this.dark() ? 2.6 : .6, far = Math.min(420, this.ctx.quality.drawDistance), real = new Set(this.slots.filter((s) => s.item).map((s) => s.key)), fl = this.t % .72 < .38 ? 10 : 0, D = c.getWorldDirection(this.from), dx = D.x, dz = D.z; F.begin();
+    const F = this.fleet; F.group.visible = !(this.ctx.systems.get('world') as unknown as { covered?: boolean } | undefined)?.covered;
+    const e = this.ctx.env, c = this.ctx.camera, head = this.dark() ? 15 * (1 - e.night * .55) : 7, tail = this.dark() ? 2.6 : .6, far = Math.min(420, this.ctx.quality.drawDistance), real = new Set(this.slots.filter((s) => s.item).map((s) => s.key)), fl = this.t % .72 < .38 ? 10 : 0, D = c.getWorldDirection(this.from), dx = D.x, dz = D.z; F.begin();
     for (const i of this.items) { if (i.kind === 'bus' || real.has(i.key) || i.d > far || !this.cell(i.kind)) continue; if (i.bay >= 0 && !this.hub.world.traffic.bays[i.bay]) continue; if (i.car && !this.hub.world.traffic.cars.includes(i.car)) continue; this.where(i); const o = this.o, k = i.car, x = o.x - c.position.x, z = o.z - c.position.z; if (i.d > 45 && x * dx + z * dz < -12) continue; const on = k && k.state !== 'parked'; F.add({ kind: i.kind, color: i.color, x: o.x, y: o.y + .01, z: o.z, h: o.h, pitch: k?.pitch ?? 0, lamp: on ? [head, k.brake || k.a < -.7 ? 9 : tail, k.blink > 0 ? fl : 0, k.blink < 0 ? fl : 0] : [0, 0, 0, 0], beam: on && this.dark() ? e.night * .32 : 0 } as FleetItem, Math.hypot(x, z)); }
+    if (F.shade) { const cars = (this.ctx.systems.get('vehicles') as unknown as { list?: { object: THREE.Object3D; spec: { width: number; length: number } }[] } | undefined)?.list ?? []; for (const v of cars) if (v.object.visible && v.object.position.distanceToSquared(c.position) < 3600) { v.object.updateMatrixWorld(); F.shade.add(v.object.matrixWorld, v.spec.width + 1, v.spec.length + 1, .07); } const P = this.hub.player; if (P?.enabled) F.shade.add(P.rig.object.matrixWorld, .75, .6, .012); }
     F.end();
   }
   dispose(): void { this.fleet?.dispose(); }

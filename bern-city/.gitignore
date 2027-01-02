@@ -4,3 +4,4 @@ raw
 test-out
 *.pyc
 __pycache__
+out

@@ -2,6 +2,7 @@
 import json, math, pickle, os, sys, numpy as np
 from shapely.geometry import LineString, Point, Polygon
 from kit import *
+WD = ROOT + '/public/world/'
 import ground as GR
 SG = json.load(open(ROOT + '/test-out/city/signs.json')); CHAIN, SIGNAL = 12, 13
 OF = np.load(ROOT + '/test-out/city/offs.npy').astype('f4') / 1000; T = GR.T; SO = lambda x, z: GR.bil(OF, x, z, GR.G, .5); GY = lambda x, z: float(T(x, z)) + float(SO(x, z))
@@ -60,9 +61,9 @@ def models():
         for c in range(5):
             x0, y0 = -1.0 + c * .4, .42 + r * .355; m.box(x0 + .005, y0, -.2, x0 + .395, y0 + .345, .16, 'metal', r=.005, tint='#c2c5c6'); m.box(x0 + .02, y0 + .255, .158, x0 + .38, y0 + .33, .168, 'metal', r=.003, tint='#a9adaf'); m.box(x0 + .07, y0 + .30, .166, x0 + .33, y0 + .318, .172, 'rubber', r=0, tint='#0c0c0c'); m.box(x0 + .02, y0 + .012, .158, x0 + .38, y0 + .245, .166, 'metal', r=.003, tint='#b6babb'); m.box(x0 + .05, y0 + .2, .165, x0 + .2, y0 + .228, .1685, 'paint', r=0, tint='#eeeeea'); m.tube([(x0 + .345, y0 + .2, .165), (x0 + .345, y0 + .2, .173)], .01, 'metal', n=8, tint='#55585a')
     m1 = M_(); m1.box(-1, .42, -.2, 1, 1.49, .168, 'metal', r=0, tint='#b6babb'); m1.box(-1.02, 1.5, -.28, 1.02, 1.54, .24, 'metal', r=0, tint='#70757a'); reg('mailbox', m, m1)
-    m = M_(); m.box(-.3, .55, -.2, .3, 1.45, .2, 'paint', r=.03, tint='#f0b800'); m.box(-.22, 1.2, .195, .22, 1.24, .206, 'rubber', r=0, tint='#111'); m.box(-.24, 1.25, .19, .24, 1.28, .24, 'paint', r=.006, tint='#e0aa00'); m.box(-.14, .8, .197, .14, 1.02, .204, 'paint', r=.002, tint='#f4f4ee'); [m.box(x - .03, 0, -.05, x + .03, .56, .05, 'metal', r=.005) for x in (-.2, .2)]; sq(m, -.13, .9, .13, .98, .2055, 'post'); reg('postbox', m)
+    m = M_(); m.box(-.3, .55, -.2, .3, 1.45, .2, 'paint', r=.03, tint='#f0b800'); m.box(-.22, 1.2, .195, .22, 1.24, .206, 'rubber', r=0, tint='#111111'); m.box(-.24, 1.25, .19, .24, 1.28, .24, 'paint', r=.006, tint='#e0aa00'); m.box(-.14, .8, .197, .14, 1.02, .204, 'paint', r=.002, tint='#f4f4ee'); [m.box(x - .03, 0, -.05, x + .03, .56, .05, 'metal', r=.005) for x in (-.2, .2)]; sq(m, -.13, .9, .13, .98, .2055, 'post'); reg('postbox', m)
     for nm, tt, lab in (('cont_glas', '#3d6b55', 'glas'), ('cont_met', '#6c7378', 'metall')):
-        m = M_(); m.prism([[-.75, -.65], [.75, -.65], [.75, .65], [-.75, .65]], .08, 1.35, 'paint', r=.05, tint=tt); m.prism([[-.72, -.62], [.72, -.62], [.72, .62], [-.72, .62]], 1.35, 1.6, 'paint', r=.18, tint=tt); m.box(-.76, 0, -.66, .76, .1, .66, 'metal', r=.01, tint='#444'); [m.tube([(x, 1.2, .645), (x, 1.2, .67)], .095, 'rubber', n=16, tint='#0b0b0b') for x in (-.35, .35)]; sq(m, -.4, .62, .4, .86, .6525, lab); [m.tube([(x, 1.55, 0), (x, 1.75, 0), (x + .2, 1.75, 0), (x + .2, 1.55, 0)], .02, 'metal', n=6) for x in (-.1,)]; reg(nm, m)
+        m = M_(); m.prism([[-.75, -.65], [.75, -.65], [.75, .65], [-.75, .65]], .08, 1.35, 'paint', r=.05, tint=tt); m.prism([[-.72, -.62], [.72, -.62], [.72, .62], [-.72, .62]], 1.35, 1.6, 'paint', r=.18, tint=tt); m.box(-.76, 0, -.66, .76, .1, .66, 'metal', r=.01, tint='#444444'); [m.tube([(x, 1.2, .645), (x, 1.2, .67)], .095, 'rubber', n=16, tint='#0b0b0b') for x in (-.35, .35)]; sq(m, -.4, .62, .4, .86, .6525, lab); [m.tube([(x, 1.55, 0), (x, 1.75, 0), (x + .2, 1.75, 0), (x + .2, 1.55, 0)], .02, 'metal', n=6) for x in (-.1,)]; reg(nm, m)
     m = M_()  # 800 l waste container
     m.prism([[-.66, -.34], [.66, -.34], [.66, .34], [-.66, .34]], .22, 1.1, 'paint', r=.02, tint='#5b6468'); [m.box(x - .02, .24, .335, x + .02, 1.08, .36, 'paint', r=.004, tint='#525b5f') for x in np.linspace(-.5, .5, 5)]; m.sweep([(-.68, 0, 0), (.68, 0, 0)], [[.38, 1.1], [.38, 1.14], [.2, 1.27], [-.2, 1.3], [-.37, 1.24], [-.37, 1.1]], 'paint', smooth=False, tint='#4c555a')
     for x in (-.52, .52):
@@ -86,10 +87,10 @@ def bike(k):
     m.push(0, .9, -.27); m.prism([[-.07, -.12], [.07, -.12], [.03, .05], [.018, .15], [-.018, .15], [-.03, .05]], 0, .05, 'rubber', r=.015, tint='#1c1a19'); m.pop(); m.tube([(.05, .29, -.08), (.06, .29, -.08)], .09, 'metal', n=18, tint='#4a4a4a'); m.tube([(.065, .29, -.08), (.075, .14, -.03)], .009, 'metal', n=5); m.tube([(-.065, .29, -.08), (-.075, .44, -.13)], .009, 'metal', n=5)
     for z0, a0, a1 in ((-.52, -.3, 2.3), (.52, -.9, .9)): m.sweep([(0, R + math.cos(t) * .375, z0 - math.sin(t) * .375) for t in np.linspace(a0, a1, 10)], [[-.026, 0], [-.02, .01], [.02, .01], [.026, 0]], 'paint', smooth=False, tint='#202224', up=(1, 0, 0)) if k != 2 else None
     if k == 1: m.box(-.16, .92, .42, .16, 1.1, .66, 'wood', r=.01, tint='#c79c6c')
-    if k != 2: m.box(-.07, .74, -.78, .07, .755, -.38, 'metal', r=.004, tint='#333')
-    m1 = M_(); [m1.box(-.012, R - .33, z - .3, .012, R + .3, z + .3, 'rubber', r=0, tint='#555') for z in ()]; m1.tube([bb, hd], .02, 'metal', n=4, **fr); m1.tube([hd, st], .02, 'metal', n=4, **fr); m1.tube([bb, st], .02, 'metal', n=4, **fr)
+    if k != 2: m.box(-.07, .74, -.78, .07, .755, -.38, 'metal', r=.004, tint='#333333')
+    m1 = M_(); [m1.box(-.012, R - .33, z - .3, .012, R + .3, z + .3, 'rubber', r=0, tint='#555555') for z in ()]; m1.tube([bb, hd], .02, 'metal', n=4, **fr); m1.tube([hd, st], .02, 'metal', n=4, **fr); m1.tube([bb, st], .02, 'metal', n=4, **fr)
     for z in (-.52, .52): m1.sweep([(0, R + math.cos(t) * .31, z + math.sin(t) * .31) for t in np.linspace(0, 2 * math.pi, 11)[:-1]], [[-.015, -.02], [.015, -.02], [.015, .02], [-.015, .02]], 'rubber', closed=True, smooth=False, tint='#161616', up=(1, 0, 0))
-    m1.tube([(-.28, 1.02, .2), (.28, 1.02, .2)], .015, 'rubber', n=4, tint='#222'); reg(f'bike{k}', m, m1)
+    m1.tube([(-.28, 1.02, .2), (.28, 1.02, .2)], .015, 'rubber', n=4, tint='#222222'); reg(f'bike{k}', m, m1)
 def shelter():
     m = M_(); W, D_ = 5.2, 1.55
     for x in (-W / 2 + .1, 0, W / 2 - .1): m.bar([(x, 0, -D_ / 2), (x, 2.45, -D_ / 2)], .09, .09, 'metal', r=.006, tint='#5a6166')
@@ -141,11 +142,26 @@ def mast():
 def small():
     m = M_(); m.lathe([[0, .006], [.30, .006], [.30, .003], [.31, .003], [.31, .008], [.34, .008], [.345, 0]][::-1], 'metal', n=28, tint='#4a4845'); [m.box(-.24 if abs(i) < 4 else -.14, .006, i * .055 - .009, .24 if abs(i) < 4 else .14, .010, i * .055 + .009, 'metal', r=0, tint='#56534f') for i in range(-4, 5)]; reg('manhole', m)
     m = M_(); m.box(-.25, -.02, -.25, .25, .003, .25, 'rubber', r=0, tint='#0a0a0a'); [m.box(x - .009, .0, -.23, x + .009, .012, .23, 'metal', r=0, tint='#4f4c49') for x in np.linspace(-.21, .21, 10)]; [m.box(*b, 'metal', r=0, tint='#4f4c49') for b in ((-.26, 0, -.26, .26, .013, -.225), (-.26, 0, .225, .26, .013, .26), (-.26, 0, -.26, -.225, .013, .26), (.225, 0, -.26, .26, .013, .26))]; reg('gully', m)
-    m = M_(); m.box(-.55, .0, -.17, .55, .12, .17, 'concrete_smooth', r=.01); m.box(-.53, .12, -.16, .53, 1.22, .16, 'paint', r=.015, tint='#8d9690'); m.box(-.55, 1.22, -.18, .55, 1.26, .18, 'paint', r=.01, tint='#7c857f'); m.box(-.004, .16, .158, .004, 1.18, .164, 'rubber', r=0, tint='#222'); [m.box(.06, .25 + i * .03, .158, .4, .262 + i * .03, .165, 'paint', r=0, tint='#7c857f') for i in range(6)]; m.box(.03, .7, .16, .05, .82, .185, 'metal', r=.004); reg('cabinet', m)
+    m = M_(); m.box(-.55, .0, -.17, .55, .12, .17, 'concrete_smooth', r=.01); m.box(-.53, .12, -.16, .53, 1.22, .16, 'paint', r=.015, tint='#8d9690'); m.box(-.55, 1.22, -.18, .55, 1.26, .18, 'paint', r=.01, tint='#7c857f'); m.box(-.004, .16, .158, .004, 1.18, .164, 'rubber', r=0, tint='#222222'); [m.box(.06, .25 + i * .03, .158, .4, .262 + i * .03, .165, 'paint', r=0, tint='#7c857f') for i in range(6)]; m.box(.03, .7, .16, .05, .82, .185, 'metal', r=.004); reg('cabinet', m)
     m = M_(); [m.tube([(x, 0, 0), (x, 1.9, 0)], .035, 'metal', n=8, tint='#5a6166') for x in (-.62, .62)]; m.box(-.66, .8, -.03, .66, 1.9, .03, 'metal', r=.006, tint='#4a4f53'); sq(m, -.6, .84, .6, 1.86, .0315, 'info'); reg('board', m)
     m = M_(); m.box(-.45, 0, -.4, .45, 1.83, .4, 'paint', r=.02, tint='#3a4750'); m.box(-.38, .55, .395, .2, 1.7, .41, 'paint', r=0, kind=GLASS); m.box(.25, .9, .395, .4, 1.3, .412, 'metal', r=.004); reg('vending', m)
     m = M_(); m.tube([(0, 0, 0), (0, .95, 0)], .07, 'metal', n=12, tint='#c0392b'); m.bar([(0, .9, 0), (4.2, .9, 0)], .06, .1, 'paint', r=.005, tint='#eceae4'); [m.box(.5 + i * .8, .845, -.034, .9 + i * .8, .955, .034, 'paint', r=0, tint='#c4261e') for i in range(5)]; reg('barrier', m)
     m = M_(); q = [[math.cos(a) * 1.5, math.sin(a) * 1.5] for a in np.linspace(0, 2 * math.pi, 9)[:-1]]; q2 = [[a * .84, b * .84] for a, b in q]; m.prism(q, 0, .62, 'concrete_smooth', holes=[q2], r=.03); m.prism(q2, 0, .5, 'paint', r=0, side=False, tint='#3c5050', kind=11); m.box(-.14, 0, -.14, .14, 1.35, .14, 'concrete_smooth', r=.02); m.tube([(0, 1.15, .14), (0, 1.15, .36), (0, 1.1, .4)], .02, 'metal', n=8); reg('fountain', m)
+    # steel bell tower in a hexagonal basin on the square (four posts, two platforms, three bells), own simplified design
+    m = M_(); hx = lambda R: [[math.cos(a) * R, math.sin(a) * R] for a in np.linspace(0, 2 * math.pi, 7)[:-1]]; m.prism(hx(3.9), -.2, .46, 'concrete_smooth', holes=[hx(3.5)], r=.03); m.prism(hx(3.5), 0, .32, 'paint', r=0, side=False, tint='#3c5050', kind=11); m.prism(hx(1.1), 0, .7, 'concrete_smooth', r=.03); S_ = .95; HT = 15.5; c = '#6b6f70'
+    for x in (-S_, S_):
+        for z in (-S_, S_): m.bar([(x, .6, z), (x, HT, z)], .16, .16, 'metal', r=.008, tint=c)
+    for y in (4.2, 7.9, 11.4, HT - .08):
+        for a, b in (((-S_, -S_), (S_, -S_)), ((S_, -S_), (S_, S_)), ((S_, S_), (-S_, S_)), ((-S_, S_), (-S_, -S_))): m.bar([(a[0], y, a[1]), (b[0], y, b[1])], .1, .14, 'metal', r=.005, tint=c)
+    for y0, y1 in ((.7, 4.2), (4.2, 7.9)):
+        for z in (-S_, S_): m.tube([(-S_, y0, z), (S_, y1, z)], .018, 'metal', n=5, tint=c); m.tube([(S_, y0, z), (-S_, y1, z)], .018, 'metal', n=5, tint=c)
+    for yb, rb in ((14.6, .62), (13.1, .5), (10.6, .42)):
+        pr = [(1.0, -1.35), (.86, -1.2), (.70, -.85), (.60, -.45), (.52, -.16), (.30, 0)]; n = 20
+        for (a, ya), (b, yb2) in zip(pr[:-1], pr[1:]):
+            for i in range(n):
+                t0, t1 = i / n * 6.2832, (i + 1) / n * 6.2832; P4 = [(math.cos(t) * q * rb, yb + w * rb, math.sin(t) * q * rb) for t, q, w in ((t1, a, ya), (t0, a, ya), (t0, b, yb2), (t1, b, yb2))]; m.quad(*P4, 'metal', tint='#7d6a45')
+        m.bar([(-S_, yb + .04, 0), (S_, yb + .04, 0)], .1, .1, 'metal', r=0, tint=c)
+    m.box(-S_ - .2, HT, -S_ - .2, S_ + .2, HT + .1, S_ + .2, 'metal', r=.01, tint=c); reg('belltower', m)
     m = M_(); [m.box(-1.25, -.14, z - .11, 1.25, .0, z + .11, 'concrete_smooth', r=.01, tint='#a59f94') for z in (0,)]; reg('sleeper', m)
 def nearest(lines, x, z):
     q = Point(x, z); i = min(range(len(lines)), key=lambda k: lines[k].distance(q)); l = lines[i]; s = l.project(q); a, b = np.array(l.interpolate(max(0, s - .5)).coords[0]), np.array(l.interpolate(min(l.length, s + .5)).coords[0]); d = (b - a) / (np.hypot(*(b - a)) + 1e-9); return i, l.distance(q), np.array(l.interpolate(s).coords[0]), d
@@ -153,7 +169,7 @@ def rect(n): return [SG[n][0], SG[n][1], SG[n][2]]
 def place():
     F = json.load(open(WD + 'furniture.json')); R = GR.R; rd = [r for r in R['roads'] if not r.get('tunnel')]; RL = [LineString([(p[0], p[2]) for p in r['pts']]) for r in rd]; low = GR.raster([l for l in GR.LC if GR.LOW(l) and l['kind'] != 'rail'], 1); BP = [Polygon(b['ring']).buffer(0) for b in json.load(open(WD + 'buildings.json'))]; import shapely; BT = shapely.STRtree(BP)
     def isl(x, z): return low[int(np.clip((z - GR.Z0) * 4, 0, GR.NZ - 1)), int(np.clip((x - GR.X0) * 4, 0, GR.NX - 1))] > 0
-    def free(x, z, r=.3, road=True): q = Point(x, z).buffer(r); return GR.X0 + 2 < x < 558 and GR.Z0 + 2 < z < 478 and not len(BT.query(q, 'intersects')) and not (road and isl(x, z)) and not GR.RAMP.buffer(.6).contains(Point(x, z))
+    def free(x, z, r=.3, road=True): q = Point(x, z).buffer(r); return GR.X0 + 2 < x < 558 and GR.Z0 + 2 < z < 478 and not len(BT.query(q, 'intersects')) and not (road and isl(x, z)) and not GR.NOGO.contains(Point(x, z))
     def off_road(x, z, h=None):
         """Moves a point out of the carriageway to the nearest free ground."""
         if free(x, z): return x, z
@@ -179,6 +195,7 @@ def place():
             put(nm, x, z, h, acc='#c42a20' if rng.random() < .6 else '#2f6fae') if nm == 'hydrant' else put(nm, x, z, h)
             if nm == 'cont_glas': put('cont_met', x + math.cos(h) * 1.7, z - math.sin(h) * 1.7, h)
             if nm == 'rack': [put(f'bike{rng.integers(3)}', x + math.cos(h) * o, z - math.sin(h) * o, h + rng.normal(0, .06) + (math.pi if rng.random() < .4 else 0), acc=rng.choice(['#1d2a44', '#7d1f22', '#2a2c2e', '#c8ccc9', '#1f5b46', '#c9731f'])) for o in np.arange(-1.3, 1.5, .42) if rng.random() < .7]
+    GR.PGR.build(ex, put, GY)
     # tram stop Tscharnergut: platforms south and north of the track
     for sx, sz, hd in ((134.56, -124.48, -.112), (122.36, -134.58, -.116 + math.pi)): put('shelter', sx, sz, hd + math.pi if False else hd + math.pi); 
     for s in R['stops']:
@@ -238,7 +255,7 @@ def place():
             for o in np.arange(w / 2 - 1, w / 2 + 2.5, .1):
                 if not isl(*(q + n * o)): g = q + n * (o - .40); isl(*g) and put('gully', *g, math.atan2(n[0], n[1]), y=float(T(*g)) + .002); break
     # entrances: house number, bells, letter boxes, waste containers, bicycles
-    AC = pickle.load(open(ROOT + '/test-out/city/buildings.pkl', 'rb'))[3]
+    AC = pickle.load(open(ROOT + '/test-out/city/buildings.pkl', 'rb'))[3]; AC = [a for a in AC if a.get('kind') != 'interior']
     for a in AC:
         h = a['heading']; f_ = np.array([math.sin(h), math.cos(h)]); s_ = np.array([f_[1], -f_[0]]); o = np.array([a['x'], a['z']]); big = a['kind'] in ('slab', 'tower'); y = a['y'] + (.12 if not big else .1)
         if a.get('addr'):
@@ -249,7 +266,7 @@ def place():
         if big:
             for sd in (1, -1):
                 q = o + f_ * 1.1 + s_ * sd * 3.4
-                if free(*q, .7): put('mailbox', *q, h); break
+                if free(*q, .7, road=False): put('mailbox', *q, h); break
             for sd in (-1, 1):
                 q = o + f_ * 2.0 + s_ * sd * 7.5
                 if free(*q, 1.1, road=False): [put('dumpster', *(q + s_ * i * 1.5), h + rng.normal(0, .03)) for i in range(3)]; break
@@ -286,18 +303,22 @@ def place():
                 W = []
                 for u in np.arange(v0, v1 + .01, (v1 - v0) / 8): c = np.array(t.interpolate(u).coords[0]); f = (u - v0) / (v1 - v0); W.append((c[0], float(T(*p)) * (1 - f) + float(T(*q)) * f + hh - 4 * sag * f * (1 - f), c[1]))
                 ex(p[0], p[1]).tube(W, rr * 1.6, 'metal', n=4, cap=False, tint='#4a4038')
+    put('belltower', 227.0, -9.0, .19)
     for a in pickle.load(open(ROOT + '/test-out/city/ground.pkl', 'rb'))[3]: put('sleeper', a[0], a[2], a[3], y=a[1] + .09)
     for l in F['lines']:
         p = np.array(l['pts'])[:, [0, 2]]; h = l.get('h') or 1.2
-        if l['kind'] == 'hedge': continue
+        if l['kind'] == 'hedge' or LineString(p).intersects(GR.NOGO) and len(p) < 3: continue
         q = GR.resample(p, 2.5); m = ex(*q[0])
         if l['kind'] == 'fence':
             l_ = 0
             for a, b in zip(q[:-1], q[1:]):
+                if LineString([a, b]).intersects(GR.NOGO): l_ += np.hypot(*(b - a)); continue
                 ya, yb = GY(*a), GY(*b); m = ex(*a); m.tube([(a[0], ya - .1, a[1]), (a[0], ya + h, a[1])], .024, 'metal', n=7, tint='#4f6157'); L_ = np.hypot(*(b - a)); nn = np.array([-(b - a)[1], 0, (b - a)[0]]) / L_
                 for sg in (1, -1): m.add([(a[0], ya + .03, a[1]), (b[0], yb + .03, b[1]), (b[0], yb + h, b[1]), (a[0], ya + h, a[1])], [nn * -sg] * 4, [[l_, 0], [l_ + L_, 0], [l_ + L_, h], [l_, h]], [[0, 1, 2], [0, 2, 3]] if sg < 0 else [[0, 2, 1], [0, 3, 2]], 'metal', kind=CHAIN, tint='#5f7267')
                 m.tube([(a[0], ya + h, a[1]), (b[0], yb + h, b[1])], .014, 'metal', n=5, cap=False, tint='#4f6157'); l_ += L_
         else:
-            for a, b in zip(q[:-1], q[1:]): ya, yb = min(float(T(*a)), GY(*a)), min(float(T(*b)), GY(*b)); m = ex(*a); m.bar([(a[0], ya + h / 2 - .2, a[1]), (b[0], yb + h / 2 - .2, b[1])], .24, h + .4, 'concrete_board', r=.012, tint='#c4bfb4', p1=1)
+            for a, b in zip(q[:-1], q[1:]):
+                if LineString([a, b]).intersects(GR.NOGO): continue
+                ya, yb = min(float(T(*a)), GY(*a)), min(float(T(*b)), GY(*b)); m = ex(*a); m.bar([(a[0], ya + h / 2 - .2, a[1]), (b[0], yb + h / 2 - .2, b[1])], .24, h + .4, 'concrete_board', r=.012, tint='#c4bfb4', p1=1)
 if __name__ == '__main__':
-    models(); print('models', len(REG), {k: [tris(x) for x in v] for k, v in REG.items()}, flush=True); place(); print({k: len(v) for k, v in P.items()}, 'extra', sum(map(tris, EX.values()))); pickle.dump((REG, P, EX), open(ROOT + '/test-out/city/props.pkl', 'wb'))
+    models(); print('models', len(REG), {k: [tris(x) for x in v] for k, v in REG.items()}, flush=True); place(); P.update({k: [a for a in v if not GR.NOGO.contains(Point(a[0], a[2]))] for k, v in P.items()}); print({k: len(v) for k, v in P.items()}, 'extra', sum(map(tris, EX.values()))); pickle.dump((REG, P, EX), open(ROOT + '/test-out/city/props.pkl', 'wb'))

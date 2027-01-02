@@ -20,7 +20,7 @@ export class Lift {
     this.cv = document.createElement('canvas'); this.cv.width = this.cv.height = 128; this.tex = new THREE.CanvasTexture(this.cv); this.tex.colorSpace = THREE.SRGBColorSpace; const m = new THREE.MeshBasicMaterial({ map: this.tex }); m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight *= 2.2;\n#include <opaque_fragment>'); };
     for (const o of [node('LIFT_DISPLAY'), ...this.copies.filter((c) => c.name.startsWith('LIFT_LANDING_DISPLAY'))]) o.traverse((q) => { if ((q as THREE.Mesh).isMesh) (q as THREE.Mesh).material = m; });
     // colliders: kinematic cabin (building frame is rotated about y)
-    const P = ctx.physics as Physics, R = P.R, q = group.getWorldQuaternion(new THREE.Quaternion()), w = group.localToWorld(new THREE.Vector3(3.03, this.y, 66.6)); this.centre.copy(w); this.body = P.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(w.x, w.y, w.z).setRotation(q));
+    const P = ctx.physics as Physics, R = P.R, q = group.getWorldQuaternion(new THREE.Quaternion()), w = group.localToWorld(new THREE.Vector3(3.03, this.y, 66.6)); this.centre.copy(w); this.body = P.world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(w.x, w.y, w.z).setRotation(q));
     const box = (hx: number, hy: number, hz: number, x: number, y: number, z: number, g: number = GROUP.STATIC | GROUP.CAMERA_BLOCK) => { const c = P.world.createCollider(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setCollisionGroups(groups(g)), this.body); P.setSurface(c, 'carpet'); return c; };
     box(0.80, 0.10, 0.62, 0.06, -0.10, 0); box(0.74, 0.05, 0.60, 0, 2.21, 0); box(0.05, 1.1, 0.6, -0.75, 1.08, 0); box(0.75, 1.1, 0.05, 0, 1.08, -0.60); box(0.75, 1.1, 0.05, 0, 1.08, 0.60);
     this.gate = box(0.03, 1.05, 0.46, 0.74, 1.05, 0, GROUP.DOOR | GROUP.CAMERA_BLOCK);
@@ -49,7 +49,7 @@ export class Lift {
       if (this.s >= T) { this.next = this.stops[this.target]; this.speed = 0; this.level = this.target; this.queue = this.queue.filter((q) => q !== this.level); this.state = 'opening'; this.door = 0; this.ctx.audio.play('lift_bell', this.centre, 0.6); this.onArrive?.(this.level); }
     }
     const dy = this.y - y0; if (rider?.inside && dy) rider.move(dy);
-    const t = this.body.translation(); this.body.setTranslation({ x: t.x, y: this.next, z: t.z }, true); this.centre.y = this.y + 1.2;
+    const t = this.body.translation(); if (Math.abs(t.y - this.next) > 1e-5) this.body.setTranslation({ x: t.x, y: this.next, z: t.z }, true); this.centre.y = this.y + 1.2;
     const openNow = this.door > 0.72; this.gate.setEnabled(!openNow); this.landing.forEach((c, i) => c.setEnabled(!(openNow && i === this.level && this.state !== 'move'))); void near;
   }
   update(near: boolean, label: (n: string) => void) {

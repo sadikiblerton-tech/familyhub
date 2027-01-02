@@ -45,7 +45,7 @@ export class AnimSet {
     const idle = this.clips.get('idle')!;
     for (const c of this.clips.values()) if (c.info.upper) for (const s of ['l', 'r'] as const) {
       let d = 0; for (const b of ['upperarm', 'lowerarm', 'hand']) { const o = this.id.get(`${b}_${s}`)! * 4; for (let f = 0; f < c.n; f += 4) { let dot = 0; for (let k = 0; k < 4; k++) dot += c.q[f * this.nb * 4 + o + k] * idle.q[o + k]; d = Math.max(d, 1 - Math.abs(dot) / 32767 / 32767); } }
-      if (d < 0.002) { if (s === 'l') c.armL = false; else c.armR = false; }
+      if (d < 0.006) { if (s === 'l') c.armL = false; else c.armR = false; }
     }
   }
   get(n: string): Clip { const c = this.clips.get(n); if (!c) throw new Error(`Animation fehlt: ${n}`); return c; }

@@ -26,7 +26,7 @@ def occluders():
     """Hull of the building around the modelled parts, the ground and the neighbour balcony."""
     import scene as sc, arch; BS=arch.BS; S=sc.Scene(); O='OCC'; g=sc.C(118,126,92); w=sc.C(205,202,194); op=[o for o in BS.SITE['openings']]
     he=[(o['s0'],o['s1'],o['y0']-4,o['y1']-4) for o in op if o['side']=='E']; hw=[(84.5-o['s1'],84.5-o['s0'],o['y0']-4,o['y1']-4) for o in op if o['side']=='W']
-    S.rect(O,'plain',(11.53,4,84.5),(0,0,-84.5),(0,28,0),[(84.5-b,84.5-a,c,d) for a,b,c,d in he],w); S.rect(O,'plain',(0,4,0),(0,0,84.5),(0,28,0),[(84.5-b,84.5-a,c,d) for a,b,c,d in hw],w); S.rect(O,'plain',(0,32,0),(11.53,0,0),(0,0,84.5),(),w)
+    S.rect(O,'plain',(11.53,6.7,84.5),(0,0,-84.5),(0,25.3,0),[(84.5-b,84.5-a,c-2.7,d-2.7) for a,b,c,d in he],w); S.rect(O,'plain',(0,4,0),(0,0,84.5),(0,28,0),[(84.5-b,84.5-a,c,d) for a,b,c,d in hw],w); S.rect(O,'plain',(0,32,0),(11.53,0,0),(0,0,84.5),(),w)
     for s in(0,84.5): S.rect(O,'plain',(0,4,s),(11.53,0,0),(0,28,0),(),w)
     r=BS.RAMP
     S.rect(O,'plain',(-80,7.78,-80),(0,0,260),(200,0,0),[(80,164.5,80-.05,80+11.55),(80+26,80+53.9,80+17.0,80+21.4),(80+65.2,80+68.1,91.4,99.6)],g)
@@ -41,7 +41,7 @@ def occluders():
 def neutral():
     w=bpy.data.worlds.new('w'); bpy.context.scene.world=w; w.use_nodes=True; w.node_tree.nodes['Background'].inputs[0].default_value=(1,1,1,1)
 def main(layer,group,kind,spp):
-    T=time.time(); s=bl.reset(spp,(64,64)); s.cycles.use_denoising=False; s.cycles.use_adaptive_sampling=False; s.cycles.max_bounces=s.cycles.diffuse_bounces=8; s.cycles.glossy_bounces=0; s.cycles.sample_clamp_indirect=12; D=bl.load(); size=2048
+    T=time.time(); s=bl.reset(spp,(64,64)); s.cycles.use_denoising=False; s.cycles.use_adaptive_sampling=False; s.cycles.max_bounces=s.cycles.diffuse_bounces=8; s.cycles.glossy_bounces=0; s.cycles.sample_clamp_indirect=12; D=bl.load(); size=1024 if kind=='lm' else 1024  # lightmaps are baked at half size and enlarged chart by chart in lm.py
     img=bpy.data.images.new('b',size,size,alpha=True,float_buffer=True); img.generated_color=(0,0,0,0); M=simple('m'); MI=simple('mi',img); MS=simple('ms',trans=.5)
     inst=('LIFT','LDOOR','CDOOR'); vis=lambda k:not(k.startswith(INNER) and layer!='lamp') and k!='CDOOR'
     tgt=None
@@ -63,7 +63,7 @@ def main(layer,group,kind,spp):
         r=concat(D,lambda k:k=='CORE_TYP',['parts','lm']); q=r[0]; q['p']=q['p']+[0,dk*2.66,0]; o=bl.mesh(f'typ{dk}',q); o.data.materials.append(M)
     sl=idx and [(i[3],i[4]) for i in idx if i[2]=='sheer']
     for o in bpy.data.objects:
-        if o.type!='MESH' or o.name.startswith(('O','typ')): continue
+        if o.type!='MESH' or o.name.startswith(('O','typ','TT')): continue
         # translucent slot for sheer vertices
         sel={'T':(lambda k:is_t(k) and V(k),[kk]),'R1':(lambda k:is_t(k) and V(k),[ok]),'R2':(lambda k:not is_t(k) and V(k) and k!='CDOOR',['parts','lm'])}[o.name]; ii=concat(D,*sel)[1]; o.data.materials.append(MS); lv=np.zeros(len(o.data.loops),'i4'); o.data.loops.foreach_get('vertex_index',lv); v0=lv[::3]; mi=np.zeros(len(v0),'i4')
         for k,_,mat,a,n in ii:
@@ -82,8 +82,15 @@ def main(layer,group,kind,spp):
     if kk=='lm':
         bpy.ops.object.bake(type='DIFFUSE',pass_filter=pf,margin=0,target='IMAGE_TEXTURES',uv_layer='lm',use_clear=True); a=np.zeros(size*size*4,'f4'); img.pixels.foreach_get(a); a=a.reshape(size,size,4)
     else:
-        me=tgt.data; at=me.color_attributes.new('bake','FLOAT_COLOR','CORNER'); me.color_attributes.active_color=at; me.attributes.active_color_name='bake'; bpy.ops.object.bake(type='DIFFUSE',pass_filter=pf,target='VERTEX_COLORS'); c=np.zeros(len(me.loops)*4,'f4'); me.attributes['bake'].data.foreach_get('color',c); lv=np.zeros(len(me.loops),'i4'); me.loops.foreach_get('vertex_index',lv); a=np.zeros((len(me.vertices),3)); w=np.bincount(lv,minlength=len(a)); 
-        for k in range(3): a[:,k]=np.bincount(lv,c[k::4],minlength=len(a))/np.maximum(w,1)
+        # one pixel per vertex: a tiny triangle just above the surface is the receiver
+        r,_=concat(D,lambda k:is_t(k) and V(k),[kk]); p,n,f=r['p'],r['n'],r['f']; N=len(p); H=-(-N//size); ce=p[f].mean(1); w=np.bincount(f.ravel(),minlength=N); m=np.stack([np.bincount(f.ravel(),np.repeat(ce[:,k],3),minlength=N) for k in range(3)],1)/np.maximum(w,1)[:,None]; d=m-p; L=np.linalg.norm(d,axis=1,keepdims=True); q=p+d/np.maximum(L,1e-9)*np.minimum(.03,L*.3)+n*.0012
+        h=np.where(abs(n[:,1:2])<.9,[[0,1.,0]],[[1.,0,0]]); t=np.cross(h,n); t/=np.maximum(np.linalg.norm(t,axis=1,keepdims=True),1e-9); bt=np.cross(n,t); e=4e-4; P=np.stack([q-t*e-bt*e*.6,q+t*e-bt*e*.6,q+bt*e],1).reshape(-1,3); i=np.arange(N); cx,cy=i%size,i//size; U=np.stack([np.stack([(cx+a_)/size,(cy+b_)/H],1) for a_,b_ in((.08,.08),(.92,.08),(.5,.96))],1).reshape(-1,2)
+        im=bpy.data.images.new('v',size,H,alpha=True,float_buffer=True); im.generated_color=(0,0,0,0); mi=simple('mv',im); tt=bl.mesh('TT',dict(p=P,n=np.repeat(n,3,0),c=np.full((N*3,3),.5),uv=np.zeros((N*3,2)),l=U,pbr=np.zeros((N*3,3)),f=np.arange(N*3).reshape(-1,3)),lm=True); tt.data.materials.append(mi)
+        for v_ in('diffuse','glossy','transmission','shadow'): setattr(tt,'visible_'+v_,False)
+        bpy.ops.object.select_all(action='DESELECT'); tt.select_set(True); bpy.context.view_layer.objects.active=tt; bpy.ops.object.bake(type='DIFFUSE',pass_filter=pf,margin=0,target='IMAGE_TEXTURES',uv_layer='lm',use_clear=True); a=np.zeros(size*H*4,'f4'); im.pixels.foreach_get(a); a=a.reshape(-1,4)[:N,:3].copy()
+        # noise: average with the neighbours that share the orientation
+        E=np.concatenate([f[:,[0,1]],f[:,[1,2]],f[:,[2,0]]]); E=np.concatenate([E,E[:,::-1]]); ww=np.clip((n[E[:,0]]*n[E[:,1]]).sum(1)-.8,0,.2)*5*np.exp(-np.linalg.norm(p[E[:,0]]-p[E[:,1]],axis=1)/.12)
+        for _ in range(2): s0=np.bincount(E[:,0],ww,minlength=N)[:,None]; a=np.stack([a[:,k]+np.bincount(E[:,0],ww*a[E[:,1],k],minlength=N) for k in range(3)],1)/(1+s0)
         a=a.astype('f4')
     np.save(f'{bl.OUT}/bake_{layer}_{group}_{kind}.npy',a); import pickle; pickle.dump(idx,open(f'{bl.OUT}/bake_idx_{group}_{kind}.pkl','wb')); print(layer,group,kind,'mean',float(a[...,:3].mean()),'max',float(a[...,:3].max()),round(time.time()-T),'s',flush=True)
 def bpy_bb(t):

@@ -29,6 +29,8 @@ export interface ISystem {
   fixedUpdate?(dt: number): void;
   /** Variable rate, after physics; animation, visuals. */
   update?(dt: number): void;
+  /** After the camera has its final pose for this frame: culling, mirrors. */
+  lateUpdate?(dt: number): void;
   serialize?(): unknown;
   deserialize?(data: unknown): void;
   dispose?(): void;

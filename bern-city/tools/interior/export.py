@@ -29,11 +29,29 @@ def main(nobake=False):
     if not nobake:
         for g in(0,1):
             idx=pickle.load(open(f'{OUT}/bake_idx_{g}_vtx.pkl','rb')); a=[np.load(f'{OUT}/bake_{l}_{g}_vtx.npy') for l in LAY]
-            for k,kd,mat,o,n in idx: L[k,mat]=[q[o:o+n] for q in a]
+            # the lamp layer also contains the inner door leaves, the daylight layers do not
+            o2=0
+            for k,kd,mat,o,n in idx:
+                if k.startswith(INNER): continue
+                L[k,mat]=[a[0][o2:o2+n],a[1][o2:o2+n],a[2][o:o+n]]; o2+=n
+            assert o2==len(a[0])==len(a[1]),(g,o2,len(a[0]))
             if g==0:
                 idx=pickle.load(open(f'{OUT}/bake_idx_0_door.pkl','rb')); a=[np.load(f'{OUT}/bake_{l}_0_door.npy') for l in LAY]
                 for k,kd,mat,o,n in idx: L[k,mat]=[q[o:o+n] for q in a]
-    buf=bytearray(); J=dict(nodes=[])
+    REF={}
+    def patch(k,q,v,rid,bad):
+        """Light for surfaces that the bake saw in another state: wardrobe interior (doors were closed), inner side of the garage door panels."""
+        P,Nn=q['p'],q['n']
+        if k=='FLAT' or k.startswith('W_DOOR'):
+            if k=='FLAT' and 'bed' not in REF: w=(rid==0)&~bad; REF['bed']=np.median(v[w],0)
+            m=(P[:,0]>6.765)&(P[:,0]<7.335)&(P[:,2]>55.375)&(P[:,2]<57.935)&(P[:,1]>22.53)&(P[:,1]<24.765) if k=='FLAT' else Nn[:,0]<-.3
+            f=(.16+.55*np.clip((P[:,0]-6.76)/.58,0,1))*(1-.4*np.clip((P[:,1]-22.5)/2.3,0,1)) if k=='FLAT' else np.full(len(P),.55)
+            v=np.where(m[:,None],np.maximum(v,REF['bed'][None]*f[:,None]),v)
+        if k.startswith('GDOOR'):
+            m=P[:,2]>53.866; w=m&(Nn[:,2]>.9)
+            if w.any(): v=np.where(m[:,None],np.median(v[w],0)[None],v)
+        return v
+    buf=bytearray(); J=dict(nodes=[]); AVG={}
     def put(a): o=len(buf); buf.extend(a.tobytes()); buf.extend(b'\0'*(-len(buf)%4)); return [o,a.size]
     for k,d in D['nodes'].items():
         nd=dict(name=k,pivot=[float(v) for v in d['pivot']],parent=d['parent'],extras=d['extras'],prims=[])
@@ -45,7 +63,7 @@ def main(nobake=False):
                 tint=np.c_[enc(np.sqrt(np.clip(q['c'],0,1))),np.zeros(n,'u1')]; e=np.round(q['pbr'][:,2]*16); pr['pbr']=put(np.c_[enc(q['pbr'][:,0]),enc(q['pbr'][:,1]),(e*8).astype('u1'),(rid*16).astype('u1')])
                 if kind=='lm': pr['uv1']=put(q['l'].astype('f4'))
                 elif (k,mat) in L:
-                    v=np.concatenate([np.maximum(a.astype('f8'),0)/SCALE[l] for a,l in zip(L[k,mat],LAY)],1); bad=v.sum(1)<.0012; v=smooth(v,q['f'],bad); s=enc(np.sqrt(np.clip(v,0,1))); pr['lit']=put(np.c_[s[:,0:3],s[:,3]]); pr['lit2']=put(np.c_[s[:,4:6],s[:,6:8]]); tint[:,3]=s[:,8]
+                    v=np.concatenate([np.maximum(a.astype('f8'),0)/SCALE[l] for a,l in zip(L[k,mat],LAY)],1); bad=v.sum(1)<.0012; v=smooth(v,q['f'],bad); v=patch(k,q,v,rid,bad); [AVG.setdefault(ROOMS[i],[]).append(v[(rid==i)&~bad]) for i in np.unique(rid) if not k.startswith(('GDOOR','EXT','PORCH'))]; s=enc(np.sqrt(np.clip(v,0,1))); pr['lit']=put(np.c_[s[:,0:3],s[:,3]]); pr['lit2']=put(np.c_[s[:,4:6],s[:,6:8]]); tint[:,3]=s[:,8]
                 pr['tint']=put(tint)
                 nd['prims'].append(pr)
         J['nodes'].append(nd)
@@ -57,7 +75,7 @@ def main(nobake=False):
         if 'ramp' in c: col.append(dict(r=[r(v) for v in c['ramp']],s=c['s']))
         elif 'ramp2' in c: col.append(dict(r2=[r(v) for v in c['ramp2']],s=c['s']))
         else: col.append(dict(c=[r(v) for v in c['c']],h=[r(v) for v in c['h']],s=c['s'],**({'f':1} if not c['cam'] else {}),**({'rot':r(c['rot'])} if c.get('rot') else {}),**({'tag':c['tag']} if c.get('tag') else {})))
-    json.dump(dict(colliders=col,lamps=[dict(g=l['group'],p=[r(v) for v in l['pos']]) for l in D['lamps']],rooms={k:[r(x) for x in v] for k,v in {**BOX}.items()}),open(PUB+'/colliders.json','w'),separators=(',',':'))
+    json.dump(dict(colliders=col,lamps=[dict(g=l['group'],p=[r(v) for v in l['pos']]) for l in D['lamps']],rooms={k:[r(x) for x in v] for k,v in {**BOX}.items()},light={k:{l:[r(x) for x in np.concatenate(v).mean(0)[i*3:i*3+3]*SCALE[l]] for i,l in enumerate(LAY)} for k,v in AVG.items() if sum(map(len,v))}),open(PUB+'/colliders.json','w'),separators=(',',':'))
     A={}; ca,sa=math.cos(BS.ROT),math.sin(BS.ROT); O=BS.O
     def W(p): x,y_,z=p; return [round(O[0]+x*ca+z*sa,4),round(y_,4),round(O[1]-x*sa+z*ca,4)]
     for k,a in D['anchors'].items():

@@ -7,13 +7,16 @@ import type { CharacterRig } from './rig';
 import { setLod, type CharacterLibrary } from './library';
 import { damp, wrap } from './mathx';
 
-export interface NpcOptions { /** Id from `library.people`; random when omitted. */ person?: string; seed?: number; tint?: THREE.ColorRepresentation; /** Kinematic capsule so that the player and cars collide. */ collide?: boolean }
+export interface NpcOptions { /** Id from `library.people`; random when omitted. */ person?: string; seed?: number; tint?: THREE.ColorRepresentation; /** Kinematic capsule so that the player and cars collide. */ collide?: boolean; /** Own hair and skin materials so that they can be recoloured. */ own?: boolean }
+
+/** Mild dye differences so that the same garment does not repeat in a crowd. */
+const TINTS: (number | undefined)[] = [undefined, 0xd8cfc4, 0xb9c6d6, 0xa8a8ac, 0xe0c2b4, 0xbfd0bd];
 
 export class Npc {
   readonly position = new THREE.Vector3(); heading = 0; /** Wanted speed along the heading in m/s. */ speed = 0; private cur = 0; private v = new THREE.Vector3(); private acc = 0; private level: 0 | 1 = 0; private body: RAPIER.RigidBody | null = null; private h = 0; private gy = NaN; private gt = 0; private frame = Math.floor(Math.random() * 8);
   private constructor(readonly rig: CharacterRig, private ctx: GameContext, collide: boolean) { if (collide) { const P = ctx.physics, K = P.R; this.body = P.world.createRigidBody(K.RigidBodyDesc.kinematicPositionBased()); P.world.createCollider(K.ColliderDesc.capsule(0.58, 0.24).setCollisionGroups(groups(GROUP.NPC)), this.body); } }
   static async create(ctx: GameContext, lib: CharacterLibrary, o: NpcOptions = {}): Promise<Npc> {
-    const seed = o.seed ?? Math.floor(Math.random() * 1e6), id = o.person ?? lib.people[seed % lib.people.length].id, rig = await lib.create(id, { seed, tint: o.tint }); ctx.scene.add(rig.object); return new Npc(rig, ctx, o.collide ?? true);
+    const seed = o.seed ?? Math.floor(Math.random() * 1e6), h = (k: number) => { const x = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); }, id = o.person ?? lib.people[Math.floor(h(1) * lib.people.length)].id, rig = await lib.create(id, { seed, own: o.own, tint: o.tint ?? TINTS[Math.floor(h(2) * TINTS.length)] }); ctx.scene.add(rig.object); return new Npc(rig, ctx, o.collide ?? true);
   }
   get object() { return this.rig.object; }
   place(p: THREE.Vector3, heading: number) { this.position.copy(p); this.heading = this.h = heading; this.cur = this.speed; this.gy = p.y; this.rig.object.position.copy(p); this.rig.resetFeet(); }

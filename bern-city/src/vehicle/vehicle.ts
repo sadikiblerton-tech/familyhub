@@ -1,4 +1,5 @@
 // One car: physics, LOD visuals, lamps, doors, dashboard and sound. Implements IVehicle.
+import { pillarTrim } from './trim';
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { GROUP, type GameContext, type IVehicle } from '../core/types';
@@ -23,7 +24,7 @@ export async function loadModel(ctx: GameContext, file: string): Promise<THREE.G
 export function dress(ctx: GameContext, src: THREE.Group, u: CarUniforms, mats: Map<string, THREE.Material>, color: THREE.ColorRepresentation, lod: number, metallic?: number): THREE.Group {
   const g = src.clone(true); const get = (k: string, f: () => THREE.Material) => { let m = mats.get(k); if (!m) { m = f(); mats.set(k, m); } return m; };
   g.traverse(o => {
-    const m = o as THREE.Mesh; if (!m.isMesh) return; const s = m.material as THREE.MeshStandardMaterial, n = s.name; m.castShadow = lod < 2 || n === 'paint'; m.receiveShadow = lod === 0;
+    const m = o as THREE.Mesh; if (!m.isMesh) return; const s = m.material as THREE.MeshStandardMaterial, n = s.name; m.castShadow = lod < 2 || n === 'paint'; if (ctx.quality.key === 'performance' && n !== 'paint') { m.geometry.boundingSphere ?? m.geometry.computeBoundingSphere(); const r = m.geometry.boundingSphere!.radius; if (r < .28 || lod > 0 || /^(detail|interior_fabric)$/.test(n) && /^(BODY|DOOR|TRUNK|HOOD)/.test(m.name || m.parent?.name || '')) m.castShadow = false; /* the painted shell alone throws the same outline */ } m.receiveShadow = lod === 0;
     switch (n) {
       case 'paint': m.material = get('paint', () => { const p = paintMaterial(color, u, { metallic, hq: !ctx.quality.mobile || ctx.quality.key === 'high' }); ctx.env.registerWet(p); return p; }); break;
       case 'jamb': m.castShadow = false; m.material = get('jamb', () => { const p = new THREE.MeshStandardMaterial({ name: 'jamb', color, roughness: .55, metalness: 0 }); p.userData.base = p.color.clone(); return p; }); break;
@@ -63,6 +64,7 @@ export class Vehicle implements IVehicle {
     const ph = ctx.physics, from = new THREE.Vector3(), dir = new THREE.Vector3(), mask = GROUP.STATIC; const ground: GroundQuery = (x, y, z, dx, dy, dz, max, self) => { const h = ph.raycast(from.set(x, y, z), dir.set(dx, dy, dz), max, mask, self); return h && { distance: h.distance, nx: h.normal.x, ny: h.normal.y, nz: h.normal.z, surface: h.surface }; };
     this.phys = new CarPhysics(ph.R, ph.world, s, ground, (GROUP.VEHICLE << 16) | (GROUP.STATIC | GROUP.PLAYER | GROUP.VEHICLE | GROUP.NPC | GROUP.DOOR)); this.body = this.phys.body; this.phys.collider.setActiveEvents?.(0); ph.setSurface(this.phys.collider, 'metal'); this.controls = this.phys.controls;
     models.forEach((m, i) => { const g = dress(ctx, m, this.u, this.mats, opts.color ?? '#2f6a92', i, opts.metallic); g.visible = false; this.object.add(g); this.lods.push(g); const map = new Map<string, THREE.Object3D>(); g.traverse(o => { if (o.name && !map.has(o.name)) map.set(o.name, o); }); this.nodes.push(map); map.forEach(o => this.base.set(o, { p: o.position.clone(), q: o.quaternion.clone() })); });
+    if (kind === 'kombi' && this.player) this.nodes[0].get('BODY')?.add(pillarTrim());
     if (this.player) { this.screens = new DashScreens(); for (const [n, t] of [['SCREEN_CLUSTER', this.screens.cluster], ['SCREEN_CENTER', this.screens.center]] as const) this.nodes[0].get(n)?.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.material = new THREE.MeshStandardMaterial({ name: 'screen', color: '#020304', roughness: .16, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 1 }); }); }
     else { const b = this.beam = new THREE.Mesh(new THREE.PlaneGeometry(9, 22).rotateX(-Math.PI / 2).rotateY(Math.PI), new THREE.MeshBasicMaterial({ map: beamTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, fog: false })); b.position.set(0, .05, s.zf + .9 + 11); b.visible = false; b.renderOrder = 1; this.object.add(b); }
     if (kind === 'bus') { this.sign = new DestSign('12', 'Zentrum Paul Klee'); this.lods.forEach(g => this.sign!.apply(g)); const g = this.mats.get('glass') as THREE.MeshPhysicalMaterial | undefined; if (g) g.opacity = .5; }
@@ -126,7 +128,7 @@ export class Vehicle implements IVehicle {
     if (this.car.kind === 'bus') slideDoors(N, this.busDoors);
     // ---- cockpit
     if (lod0) {
-      const st = this.kin ? this.kSteer : this.phys.steerAngle; this.steerVis += (st - this.steerVis) * Math.min(1, dt * 18); const sw = N.get('STEER'); if (sw) { const a = (sw.userData.axis as number[] | undefined) ?? [0, .4067, -.9135]; sw.quaternion.setFromAxisAngle(v2.set(a[0], a[1], a[2]), this.steerVis * STEER_RATIO); }
+      const st = this.kin ? this.kSteer : this.phys.steerAngle; { const k = 9 / 14.5 * dt; this.steerVis += Math.max(-k, Math.min(k, (st - this.steerVis) * Math.min(1, dt * 18))); } /* no faster than two hands can turn it */ const sw = N.get('STEER'); if (sw) { const a = (sw.userData.axis as number[] | undefined) ?? [0, .4067, -.9135]; sw.quaternion.setFromAxisAngle(v2.set(a[0], a[1], a[2]), this.steerVis * STEER_RATIO); }
       this.pedal[0] += (c.throttle - this.pedal[0]) * Math.min(1, dt * 16); this.pedal[1] += (c.brake - this.pedal[1]) * Math.min(1, dt * 16); const g = N.get('PEDAL_GAS'), b = N.get('PEDAL_BRAKE'); if (g) g.rotation.x = this.pedal[0] * .26; if (b) b.rotation.x = -this.pedal[1] * .18;
       const stage = this.wipers || (this.player && this.engineOn && (env.weather === 'rain' || env.weather === 'storm') ? env.weather === 'storm' ? 2 : 1 : 0); this.wipeT = stage || this.wipeT % (Math.PI * 2) > .15 ? this.wipeT + dt * (stage === 2 ? 6.6 : 4.2) : 0; const sweep = (1 - Math.cos(this.wipeT)) / 2; for (const [n, a] of [['WIPER_L', 1.42], ['WIPER_R', 1.55]] as const) { const w = N.get(n); if (w) w.quaternion.setFromAxisAngle(v2.set(0, .84, .5426), -a * sweep); }
       const fold = this.locked && this.player ? 1 : 0; for (const [n, sg] of [['MIRROR_L', 1], ['MIRROR_R', -1]] as const) { const m = N.get(n); if (m) m.rotation.y += (sg * fold * 1.05 - m.rotation.y) * Math.min(1, dt * 3.2); }

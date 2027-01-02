@@ -120,19 +120,24 @@ float bernReflect = 0.0;
 		float open = bernOpen( bP + bG * 0.8 * ( 1.0 - bUp ) );
 		vec4 n1 = texture2D( uBernNoise, bP.xz * 0.041 ), n2 = texture2D( uBernNoise, bP.xz * 0.37 );
 		float w = wet * mix( 0.12, 1.0, open ) * mix( 0.5, 1.0, bUp );
+		#ifdef BERN_SOIL
+			float soil = BERN_SOIL; // grass and earth soak water up: no film, no puddles, no mirror
+		#else
+			float soil = 0.0;
+		#endif
 		// Water fills the pores: darker and a little more saturated, then smoother.
 		float pore = smoothstep( 0.3, 0.8, roughnessFactor ) * ( 1.0 - metalnessFactor );
-		diffuseColor.rgb = mix( diffuseColor.rgb, pow( max( diffuseColor.rgb, 1e-4 ), vec3( 1.0 + 0.28 * pore ) ) * mix( 0.96, 0.66, pore ), w );
-		roughnessFactor = mix( roughnessFactor, min( roughnessFactor, 0.16 + 0.34 * roughnessFactor + 0.12 * ( n2.g - 0.5 ) ), w );
+		diffuseColor.rgb = mix( diffuseColor.rgb, pow( max( diffuseColor.rgb, 1e-4 ), vec3( 1.0 + 0.30 * pore ) ) * mix( 0.96, mix( 0.56, 0.84, soil ), pore ), w );
+		roughnessFactor = mix( roughnessFactor, min( roughnessFactor, 0.11 + 0.26 * roughnessFactor + 0.16 * ( n2.g - 0.5 ) ), w * ( 1.0 - 0.8 * soil ) );
 		float water = 0.0;
 		#ifdef BERN_PUDDLES
 			float lvl = n1.r * 0.72 + n2.r * 0.28;
 			float th = mix( 1.02, 0.62, w * uBern[ 5 ].z );
-			water = smoothstep( th, th + 0.13, lvl ) * smoothstep( 0.985, 0.998, bG.y ) * open * smoothstep( 0.25, 0.6, wet ) * ( 1.0 - smoothstep( 0.25, 0.6, snow ) );
+			water = smoothstep( th - 0.05, th + 0.17, lvl ) * ( 1.0 - soil ) * smoothstep( 0.975, 0.997, bG.y ) * open * smoothstep( 0.25, 0.6, wet ) * ( 1.0 - smoothstep( 0.25, 0.6, snow ) );
 			diffuseColor.rgb *= 1.0 - 0.35 * water;
 			roughnessFactor = mix( roughnessFactor, 0.045, water );
 			bN = normalize( mix( bN, bG, water * 0.97 ) );
-			float rn = uBern[ 4 ].z * ( 1.0 - smoothstep( 12.0, 30.0, bDist ) ) * max( water, 0.25 * w * bUp );
+			float rn = uBern[ 4 ].z * ( 1.0 - smoothstep( 12.0, 30.0, bDist ) ) * max( water, 0.25 * w * bUp ) * ( 1.0 - soil );
 			if ( rn > 0.01 ) { vec2 g = bernRipples( bP.xz, uBern[ 4 ].w ); bN = normalize( bN + vec3( g.x, 0.0, g.y ) * 0.22 * rn ); }
 		#endif
 		if ( snow > 0.002 ) {
@@ -150,7 +155,7 @@ float bernReflect = 0.0;
 		}
 		normal = normalize( ( viewMatrix * vec4( bN, 0.0 ) ).xyz );
 		float nv = clamp( dot( normal, normalize( vViewPosition ) ), 0.0, 1.0 );
-		bernReflect = ( 0.02 + 0.98 * pow( 1.0 - nv, 5.0 ) ) * smoothstep( 0.9, 0.99, bG.y ) * mix( 0.45 * smoothstep( 0.5, 0.25, roughnessFactor ), 1.0, water );
+		bernReflect = ( 0.02 + 0.98 * pow( 1.0 - nv, 5.0 ) ) * smoothstep( 0.9, 0.99, bG.y ) * mix( 0.62 * smoothstep( 0.5, 0.22, roughnessFactor ), 1.0, water ) * ( 1.0 - soil );
 	}
 }
 #endif

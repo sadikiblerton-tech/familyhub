@@ -32,8 +32,12 @@ def compose():
     S=Scene(); arch.flat(S); arch.core_typ(S); arch.core_ends(S); arch.lift(S); arch.garage(S); arch.ramp(S); arch.porch(S)
     for f in(furn.bedroom,furn.living,furn.kitchen,furn.bathroom,furn.office,furn.hall,furn.balcony,furn.colliders): f(S)
     textiles(S)
+    for m in S.nodes['FLAT'].parts['leaf']:  # leaves and twigs must not pass through the walls
+        if m.p[:,2].max()<66: m.p[:,2]=np.clip(m.p[:,2],55.37,64.95); m.p[:,0]=np.clip(m.p[:,0],.37,11.15)
+    for m in S.nodes['FLAT'].parts['plain']:
+        w=(m.p[:,2]>65.0)&((m.p[:,0]>6.0)|(m.p[:,0]<4.8)); m.p[w,2]=64.95
     for k,b in enumerate(S.bays): S.anchor(f"bay_{b['no']}",b['x'],b['y'],b['z'],math.pi/2 if b['side']=='w' else -math.pi/2,free=b['no'] in(4,5,6))
-    b=S.bays[4]; S.anchor('player_car',13.75,b['y'],b['z'],math.pi/2,bay=5); S.anchor('spawn',7.52,FY,56.62,-math.pi/2)
+    b=S.bays[4]; S.anchor('player_car',13.75,b['y'],b['z'],math.pi/2,bay=5); S.anchor('spawn',7.92,FY,56.62,-math.pi/2)
     S.anchor('garage_door',19.2,arch.GY,53.9,0); S.anchor('road',28.4,7.74,13.5,math.pi)
     return S
 GROUPA=lambda n:0 if n in('FLAT',) or n.startswith(('D_','W_')) else 1
@@ -63,11 +67,13 @@ def subdivide(q,L):
     """Splits long edges (conforming) so that vertex light can follow gradients."""
     K=('p','n','uv','c','pbr')
     for _ in range(7):
-        f=q['f']; P=q['p']; E=np.concatenate([f[:,[0,1]],f[:,[1,2]],f[:,[2,0]]]); ln=np.linalg.norm(P[E[:,0]]-P[E[:,1]],axis=1); k=np.sort(E,1); n=len(P); key=k[:,0].astype('i8')*n+k[:,1]; lg=ln>L
+        f=q['f']; P=q['p']; E=np.concatenate([f[:,[0,1]],f[:,[1,2]],f[:,[2,0]]]); ln=np.linalg.norm(P[E[:,0]]-P[E[:,1]],axis=1); k=np.sort(E,1); n=len(P); key=k[:,0].astype('i8')*n+k[:,1]; lg=ln>L; wid=np.unique(np.round(P*20000).astype('i8'),axis=0,return_inverse=True)[1].ravel(); kw=np.sort(wid[E],1); kw=kw[:,0].astype('i8')*n+kw[:,1]
         if not lg.any(): break
         n0=len(f)
         # only the longest edge of each triangle is split per pass: keeps triangles well shaped
-        T=len(f); l3=ln.reshape(3,T); mx=l3.argmax(0); sel=np.zeros((3,T),bool); area=np.linalg.norm(np.cross(P[f[:,1]]-P[f[:,0]],P[f[:,2]]-P[f[:,0]]),axis=1); sel[mx,np.arange(T)]=(l3[mx,np.arange(T)]>L)&(area/np.maximum(l3.max(0),1e-9)>.05); uq=np.unique(key[sel.ravel()]); mark=np.isin(key,uq).reshape(3,T); mid=(n+np.searchsorted(uq,key)).reshape(3,T)
+        T=len(f); l3=ln.reshape(3,T); mx=l3.argmax(0); sel=np.zeros((3,T),bool); area=np.linalg.norm(np.cross(P[f[:,1]]-P[f[:,0]],P[f[:,2]]-P[f[:,0]]),axis=1); sel[mx,np.arange(T)]=(l3[mx,np.arange(T)]>L)&(area/np.maximum(l3.max(0),1e-9)>.05); mk=np.isin(kw,np.unique(kw[sel.ravel()]))  # welded by position: no cracks along hard edges
+        if not mk.any(): break
+        uq=np.unique(key[mk]); mark=mk.reshape(3,T); mid=(n+np.searchsorted(uq,key)).reshape(3,T)
         a=np.stack([uq//n,uq%n],1).astype(int); new={x:(q[x][a[:,0]]+q[x][a[:,1]])/2 for x in K}; nn=new['n']; new['n']=nn/np.maximum(np.linalg.norm(nn,axis=1,keepdims=True),1e-9); c=mark.sum(0); o=[f[c==0]]
         for r in range(3): # rotate so that the pattern starts at edge r
             A,B_,C_=f[:,r],f[:,(r+1)%3],f[:,(r+2)%3]; m0,m1,m2=mark[r],mark[(r+1)%3],mark[(r+2)%3]; d0,d1=mid[r],mid[(r+1)%3]

@@ -285,7 +285,7 @@ export class Pipeline {
     for (let i = 3; i >= 0; i--) { const t = this.bloom[i * 2 + 1], U = this.fUp.uniforms; U.tA.value = up; U.tB.value = this.bloom[i * 2].texture; (U.uD.value as THREE.Vector2).set(1 / this.bloom[i * 2 + 2].width, 1 / this.bloom[i * 2 + 2].height); U.uK.value = 0.85; this.fUp.render(gl, t); up = t.texture; }
     u.tBloom.value = up;
     // Partial white balance: the camera leans towards the illuminant but keeps warm evenings warm.
-    const L = env.light, r = L.sun.r * 0.6 + L.sky.r, g = L.sun.g * 0.6 + L.sky.g, b = L.sun.b * 0.6 + L.sky.b, s = 0.42 * THREE.MathUtils.smoothstep(env.sunDir.y, -0.05, 0.05) * (1 - indoor);
+    const L = env.light, r = L.sun.r * 0.6 + L.sky.r, g = L.sun.g * 0.6 + L.sky.g, b = L.sun.b * 0.6 + L.sky.b, s = 0.42 * THREE.MathUtils.smoothstep(env.sunDir.y, -0.05, 0.05) * (1 - indoor * 0.45);
     this.wbT.set(Math.pow(g / Math.max(1e-5, r), s), 1, Math.pow(g / Math.max(1e-5, b), s)).clampScalar(0.8, 1.25);
     this.wb.lerp(this.wbT, this.snap > 0 ? 1 : 1 - Math.exp(-dt / 2));
     depth(this.fFinal); u.tScene.value = src; u.uEv.value = this.ev; u.uT.value = this.t * 7.13; (u.uPx.value as THREE.Vector2).set(1 / this.w, 1 / this.h); u.uSharp.value = 0.09 + (1 - this.scale) * 0.3;

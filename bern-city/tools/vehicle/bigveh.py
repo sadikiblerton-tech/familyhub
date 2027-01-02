@@ -181,7 +181,7 @@ def bus():
     s = Section(g, 'BODY', P); s.build(); mirror_arm(s, 1.06, 2.74, 5.66, .36)
     w = wheel(R, .29, .292, 3, 10, h=.008); R180 = np.diag([-1., 1, -1])
     for nm, sx, z in (('FL', 1, 2.95), ('FR', -1, 2.95), ('RL', 1, -2.95), ('RR', -1, -2.95)):
-        c = (sx*1.08, R, z); g.node('HUB_'+nm, c); g.node('WHEEL_'+nm, c); [g.add('WHEEL_'+nm, k, (m if sx > 0 else m.xf(R180)).moved(c)) for k, m in w.items()]; ax_ = lathe([(.06, -.03), (.06, -.9), (.0001, -.9)], 12); g.add('HUB_'+nm, 'dark', (ax_ if sx > 0 else ax_.mirrored()).moved(c))
+        c = (sx*1.08, R, z); g.node('HUB_'+nm, c); g.node('WHEEL_'+nm, c); [g.add('WHEEL_'+nm, k, (m if sx > 0 else m.xf(R180)).moved(c)) for k, m in w.items()]; ax_ = lathe([(.06, -.03), (.06, -.9), (.0001, -.9)][::-1], 12); g.add('HUB_'+nm, 'dark', (ax_ if sx > 0 else ax_.mirrored()).moved(c))
     return g
 def tram():
     g = glb(); W2 = 1.2; HH = 3.45; GAP = .30; g.node('TRAM')
@@ -195,7 +195,7 @@ def tram():
         s = Section(gl, nm, P); s.build()
         if nm == 'CAR_B': pantograph(s, 2.75)
         if nm == 'CAR_A': mirror_arm(s, .95, 2.30, 4.75, .25)
-        w = lathe([(.12, .06), (.20, .05), (.255, .055), (.262, .065), (.30, .06), (.302, .0), (.300, -.045), (.325, -.055), (.325, -.075), (.25, -.08), (.12, -.06)], 48, sharp=30)
+        w = lathe([(.12, .06), (.20, .05), (.255, .055), (.262, .065), (.30, .06), (.302, .0), (.300, -.045), (.325, -.055), (.325, -.075), (.25, -.08), (.12, -.06)][::-1], 48, sharp=30)
         for i, dz in enumerate((.9, -.9)):
             for q, sd in ((1, 'L'), (-1, 'R')): n = gl.node(f'WHEEL_{nm[-1]}{i+1}{sd}', (q*.50, .30, bog + dz), nm); gl.add(n, 'disc', (w if q > 0 else w.mirrored()).moved((q*.50, .30, bog + dz)))
         gl.add(nm, 'dark', solid(lambda x, y, z: rbox(x, y, z, (0, .34, bog), (.40, .12, 1.25), .05), (-.5, .15, bog - 1.35), (.5, .5, bog + 1.35), .05))

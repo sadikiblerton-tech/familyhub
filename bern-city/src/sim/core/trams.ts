@@ -26,10 +26,11 @@ export class Trams implements TramInfo {
   eta(track: number, t0: number, t1: number): number { let m = 999; for (const t of this.list) { if (t.track.i !== track || t.rear > t1 + 1) continue; if (t.s > t0 - 3) return 0; m = Math.min(m, this.etaOf(t, t0)); } return m; }
   stopS(t: Track, i: number): number { return t.stops[i].s + 3; }
   /** Set every tick by the world: lane holders standing on the rails. */ blocked: (track: number, s0: number, s1: number) => number = () => Infinity;
+  /** Set by the world: nobody is on or about to cross the first metres of a track, where a tram enters the map. */ entryFree: (track: number) => boolean = () => true;
   private vmax(t: Track, s: number): number { const k = Math.abs(t.path.curv(s)); return Math.min(13.3, k > .002 ? Math.sqrt(.75 / k) : 99); }
   step(dt: number): void {
     this.events.length = 0; const hw = tramHeadway(this.clock);
-    this.net.tracks.forEach((tr, i) => { this.nextT[i] -= dt; if (this.nextT[i] > 0) return; if (!hw) { this.nextT[i] = 60; return; } const p: P3 = [0, 0, 0]; tr.path.at(0, p); if (this.list.length >= this.max || !this.hidden(p[0], p[2]) || this.list.some((t) => t.track === tr && t.rear < 25)) { this.nextT[i] = 10; return; } const t = new TramCar(this.nid++, tr, this.rng); t.s = t.ps = -2; t.v = 8; this.list.push(t); this.nextT[i] = hw * 60 * this.rng.range(.93, 1.07); });
+    this.net.tracks.forEach((tr, i) => { this.nextT[i] -= dt; if (this.nextT[i] > 0) return; if (!hw) { this.nextT[i] = 60; return; } const p: P3 = [0, 0, 0]; tr.path.at(0, p); if (this.list.length >= this.max || !this.hidden(p[0], p[2]) || this.list.some((t) => t.track === tr && t.rear < 25) || !this.entryFree(i)) { this.nextT[i] = 6; return; } const t = new TramCar(this.nid++, tr, this.rng); t.s = t.ps = -2; t.v = 8; this.list.push(t); this.nextT[i] = hw * 60 * this.rng.range(.93, 1.07); });
     for (const t of this.list) {
       t.ps = t.s; t.since += dt; t.bell = Math.max(0, t.bell - dt); const tr = t.track;
       if (t.state === 'dwell') {
