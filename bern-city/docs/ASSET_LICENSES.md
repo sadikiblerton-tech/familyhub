@@ -64,6 +64,14 @@ Rule: only CC0 or self-made material is shipped. Reference photographs are for l
 
 Nothing used. Its home page (opened here) says the assets are free under the CC0 public domain licence, but the download host is refused.
 
+### Wikimedia Commons: bird calls
+Cut, filtered and joined into `public/audio/birds.mp3` by `tools/audio/birds.py`.
+
+| File on Commons | Author | Licence |
+|---|---|---|
+| Turdus merula 2.ogg (blackbird) | Oona Räisänen (Mysid) | public domain |
+| Joseph Sardin - Passer domesticus tschilp call.oga (house sparrow) | Joseph Sardin | CC0 1.0 |
+
 ### Self-made
 
 - Self-made geometry of the district (facades, entrances, street furniture, bell tower, playground, Marabut fountain, arcade, pergola): `tools/city/modules.py`, `buildings.py`, `props.py`, `landmarks.py`, `ground.py`. Photographs listed in `docs/REFERENZ_ORT.md` were only looked at; no part of them is shipped. Shop signs are neutral words, no brands.

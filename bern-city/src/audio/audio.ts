@@ -4,6 +4,7 @@ import type { IAudio } from '../core/types';
 import type { Environment } from '../render/environment';
 import { settings } from '../core/settings';
 import { ALIAS, LOOPS, SHOTS } from './synth';
+import { Birds, type Call } from './birds';
 
 const SR = 32000;
 interface L { src: AudioBufferSourceNode | null; gain: GainNode; pan: PannerNode | null; name: string; g: number; r: number; pos?: THREE.Vector3; amb: boolean }
@@ -12,6 +13,17 @@ export class AudioEngine implements IAudio {
   ctx: AudioContext | null = null;
   private master!: GainNode; private fx!: GainNode; private amb!: GainNode; private ambLp!: BiquadFilterNode; private verb!: ConvolverNode; private send!: GainNode;
   private bufs = new Map<string, AudioBuffer>(); private loops = new Map<string, L>(); private unknown = new Set<string>(); private alt = new Map<string, number>(); private lp = new THREE.Vector3(); private voices = 0; private inCar = 0;
+
+  /** Real bird calls; the recording follows once the game runs. */
+  birds = new Birds((c) => this.sing(c)); private birdFile: ArrayBuffer | null = null; private birdBuf: AudioBuffer | null = null; private birdGain!: GainNode;
+  setBirds(file: ArrayBuffer) { this.birdFile = file; this.decodeBirds(); }
+  private decodeBirds() { if (this.ctx && this.birdFile) { const f = this.birdFile; this.birdFile = null; this.ctx.decodeAudioData(f.slice(0)).then((b) => { this.birdBuf = b; }, (e) => console.warn('[audio] birds', e)); } }
+  private sing(c: Call) {
+    if (!this.ctx || !this.birdBuf || this.ctx.state !== 'running') return; const a = this.ctx, s = a.createBufferSource(), g = a.createGain(), f = a.createBiquadFilter(), p = a.createPanner(), d = c.pos.distanceTo(this.lp);
+    // air takes the high notes away with distance
+    f.type = 'lowpass'; f.frequency.value = 14000 * Math.exp(-d / 90); g.gain.value = c.gain; p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = 12; p.rolloffFactor = 1.2; this.place(p, c.pos);
+    s.buffer = this.birdBuf; s.playbackRate.value = c.rate; s.connect(f).connect(g).connect(p).connect(this.birdGain); s.onended = () => p.disconnect(); s.start(0, c.cut[0], c.cut[1] + 0.06);
+  }
 
   private raw = new Map<string, Float32Array>();
   /** Starts synthesis in a worker while the world loads. */
@@ -29,7 +41,7 @@ export class AudioEngine implements IAudio {
       const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext; if (!AC) return;
       const c = this.ctx = new AC({ latencyHint: 'interactive' });
       const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.2; comp.connect(c.destination);
-      this.master = c.createGain(); this.master.connect(comp); this.fx = c.createGain(); this.fx.connect(this.master); this.amb = c.createGain(); this.ambLp = c.createBiquadFilter(); this.ambLp.type = 'lowpass'; this.ambLp.frequency.value = 18000; this.amb.connect(this.ambLp).connect(this.master);
+      this.master = c.createGain(); this.master.connect(comp); this.fx = c.createGain(); this.fx.connect(this.master); this.amb = c.createGain(); this.ambLp = c.createBiquadFilter(); this.ambLp.type = 'lowpass'; this.ambLp.frequency.value = 18000; this.amb.connect(this.ambLp).connect(this.master); this.birdGain = c.createGain(); this.birdGain.connect(this.amb); this.decodeBirds();
       this.verb = c.createConvolver(); this.verb.buffer = this.impulse(0.55); this.send = c.createGain(); this.send.gain.value = 0; this.fx.connect(this.send).connect(this.verb).connect(this.master);
       this.volumes(); settings.on(() => this.volumes());
       // Loops requested before the unlock start now.
@@ -38,7 +50,7 @@ export class AudioEngine implements IAudio {
     }
     void this.ctx.resume();
   }
-  private volumes() { const s = settings.value, t = this.ctx!.currentTime; this.master.gain.setTargetAtTime(s.volMaster, t, 0.05); this.fx.gain.setTargetAtTime(s.volFx, t, 0.05); this.amb.gain.setTargetAtTime(s.volAmb, t, 0.05); }
+  private volumes() { const s = settings.value, t = this.ctx!.currentTime; this.master.gain.setTargetAtTime(s.volMaster, t, 0.05); this.fx.gain.setTargetAtTime(s.volFx, t, 0.05); this.amb.gain.setTargetAtTime(s.volAmb, t, 0.05); this.birdGain.gain.setTargetAtTime(s.volBirds, t, 0.05); }
   private impulse(len: number) { const c = this.ctx!, n = len * c.sampleRate | 0, b = c.createBuffer(2, n, c.sampleRate); for (let k = 0; k < 2; k++) { const d = b.getChannelData(k); let y = 0; for (let i = 0; i < n; i++) { y += (Math.random() * 2 - 1 - y) * (0.7 - 0.5 * i / n); d[i] = y * Math.exp(-i / n * 6.5); } } return b; }
   private buffer(name: string, v: number): AudioBuffer | null {
     const k = name + v; let b = this.bufs.get(k); if (b) return b; const gen = SHOTS[name]?.[0] ?? LOOPS[name]?.[0]; if (!gen || !this.ctx) return null;
@@ -86,11 +98,11 @@ export class AudioEngine implements IAudio {
   private beds: Record<string, ReturnType<AudioEngine['loop']>> = {}; private tick = 0;
   /** Ambience mix from weather, time of day and enclosure. */
   update(dt: number, env: Environment, paused: boolean) {
-    if (!this.ctx || (this.tick += dt) < 0.1) return; this.tick = 0;
-    const ind = env.indoor, c = this.inCar, out = 1 - Math.max(ind * 0.85, c * 0.75), day = 1 - env.night, warm = env.date.getMonth() >= 2 && env.date.getMonth() <= 8 ? 1 : 0.15, wind = env.wind.length(), q = paused ? 0.25 : 1;
+    if (!this.ctx || (this.tick += dt) < 0.1) return; const step = this.tick; this.tick = 0;
+    const ind = env.indoor, c = this.inCar, out = 1 - Math.max(ind * 0.85, c * 0.75), day = 1 - env.night, wind = env.wind.length(), q = paused ? 0.25 : 1;
     const bed = (n: string, g: number, r = 1) => { (this.beds[n] ??= this.loop('bed_' + n, n, true)).set(g * q, r); };
-    const dawn = Math.exp(-(((env.hour - 6) / 2.2) ** 2));
-    bed('city', (0.35 + 0.65 * Math.min(1, day + 0.25)) * (0.3 + 0.7 * out)); bed('wind', Math.min(1.6, wind / 6) * (0.25 + 0.75 * out)); bed('birds', (day * 0.55 + dawn * 0.6) * warm * (1 - Math.min(1, env.rain * 1.6)) * out); bed('crickets', env.night * (env.date.getMonth() >= 5 && env.date.getMonth() <= 8 ? 1 : 0) * (env.rain ? 0 : 1) * out);
+    if (!paused) this.birds.update(step, env, this.lp, Math.max(ind, c));
+    bed('city', (0.35 + 0.65 * Math.min(1, day + 0.25)) * (0.3 + 0.7 * out)); bed('wind', Math.min(1.6, wind / 6) * (0.25 + 0.75 * out)); bed('crickets', 0.4 * env.night * (env.date.getMonth() >= 6 && env.date.getMonth() <= 8 ? 1 : 0) * (env.rain ? 0 : 1) * out);
     bed('rain', env.rain * 1.3 * out); bed('rain_roof', env.rain * Math.max(c, ind * 0.15)); bed('room', ind * (1 - c));
     const t = this.ctx.currentTime; this.ambLp.frequency.setTargetAtTime(18000 * Math.pow(0.05, Math.max(ind * 0.8, c)), t, 0.3); this.send.gain.setTargetAtTime(ind * 0.28 * (1 - c), t, 0.3);
   }

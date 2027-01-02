@@ -31,7 +31,7 @@ Stand: lauffähig, im Headless-Chromium (SwiftShader, Software-GPU) geprüft. Ni
 9. **Modi**: `ctx.input.mode` direkt setzen (`foot`, `drive`, `cutscene`); für Menüs `game.pushMode` / `popMode`.
 10. **Ton**: `audio.play(name, pos, gain, rate)`, `audio.loop(id, name)`. Namen in `src/audio/synth.ts`.
     Einzeln: `footstep_<Surface>`, door_open, door_close, car_door_open, car_door_close, belt_pull, belt, belt_release, blinker, lock, unlock, starter, horn, thunder, lift_bell, lift_door, switch, key, cloth, impact, splash, shutter.
-    Dauernd: engine, engine_load, engine_electric, tyre, tyre_wet, tyre_gravel, skid, wind, airflow, rain, rain_roof, birds, crickets, city, tram, lift, garage_door, coffee, alarm, room, garage_room.
+    Dauernd: engine, engine_load, engine_electric, tyre, tyre_wet, tyre_gravel, skid, wind, airflow, rain, rain_roof, crickets, city, tram, lift, garage_door, coffee, alarm, room, garage_room.
 11. **Spielstand**: `serialize` / `deserialize` je System, automatisch jede Minute und beim Verlassen, aber erst nach Spielbeginn. In `?manual` und `?sandbox` aus.
 12. **Geometrie**: Keine Fasen von wenigen Millimetern über 100 m Länge in einem Stück. Solche Splitterdreiecke erschienen in SwiftShader als Punktlinie durch davorstehende Objekte; Ursache war die Gehwegplatte der Testszene, mit unterteilten Quadern ist sie weg.
 

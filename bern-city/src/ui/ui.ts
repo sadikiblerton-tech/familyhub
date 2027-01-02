@@ -172,7 +172,7 @@ export class Ui implements IUi {
     for (const a of ACTIONS) { const b = el('button', 'key'); const t = () => { b.textContent = keyName(inp.keyOf(a.id as Action)); }; t(); b.onclick = () => { b.textContent = 'Taste drücken'; inp.capture = (c) => { if (c !== 'Escape' || a.id === 'pause') settings.set('keys', { ...settings.value.keys, [a.id]: c }); t(); }; }; this.row(s, a.label, b); }
     const r = el('button', 'key', 'Zurücksetzen'); r.onclick = () => { settings.set('keys', {}); this.build(); }; this.row(s, 'Alle Tasten', r);
   }
-  private tabSnd(s: HTMLElement) { this.range(s, 'Gesamt', 0, 1, 0.05, this.S('volMaster').get, this.S('volMaster').set); this.range(s, 'Geräusche', 0, 1, 0.05, this.S('volFx').get, this.S('volFx').set); this.range(s, 'Umgebung', 0, 1, 0.05, this.S('volAmb').get, this.S('volAmb').set); }
+  private tabSnd(s: HTMLElement) { this.range(s, 'Gesamt', 0, 1, 0.05, this.S('volMaster').get, this.S('volMaster').set); this.range(s, 'Geräusche', 0, 1, 0.05, this.S('volFx').get, this.S('volFx').set); this.range(s, 'Umgebung', 0, 1, 0.05, this.S('volAmb').get, this.S('volAmb').set); this.range(s, 'Vögel', 0, 1, 0.05, this.S('volBirds').get, this.S('volBirds').set); }
   private editTouch() {
     const t = this.game.input.touch, p = this.panel!; p.hidden = true; t.editing = true; t.editMode = this.game.input.mode === 'drive' || this.game.camera.subject?.kind === 'vehicle' ? 'drive' : 'foot'; t.layout();
     // the two sets of buttons share their places, so each is arranged on its own

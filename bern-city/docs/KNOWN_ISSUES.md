@@ -14,6 +14,7 @@ Stand 2.1.2027: Hauptfassung (Ein- und Aussteigen, Figuren, Fahrzeuge, Handy, Na
 - JavaScript-Speicher 430 bis 485 MB, für ein iPhone viel.
 
 ## Spiel
+- Ton: Nur die Vögel sind echte Aufnahmen (Amsel, Spatz). Verkehrsrauschen, Wind, Schritte, Motor, Tram und Lift sind berechnet und klingen auch so. Häufigkeit und Pegel der Vögel sind gerechnet, nicht angehört.
 - Auf der Telefonstufe ist das Quartier fast menschenleer: um 9.30 Uhr 3 bis 10 Personen im ganzen Gebiet (`npcs` in `src/core/quality.ts`, Faktor in `src/sim/hub.ts`). Die Grafik hätte Platz für mehr.
 - Nur der eigene Kombi lässt sich benutzen. In Lieferwagen und Limousine passen die Handpositionen nicht.
 - Geld, Bank, Kontakte, Anrufe, Nachrichten, Galerie, Kalender und Immobilien fehlen ganz.

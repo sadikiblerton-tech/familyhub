@@ -13,14 +13,14 @@ export interface Settings {
   /** Touch button offsets in CSS px, edited in the layout editor. */
   touchPos: Record<string, [number, number]>;
   keys: Record<string, string>;
-  volMaster: number; volFx: number; volAmb: number;
+  volMaster: number; volFx: number; volAmb: number; volBirds: number;
   minimap: boolean; subtitles: boolean; headBob: number;
 }
 export const DEFAULTS: Settings = {
   quality: 'auto', perfMode: 'auto', showPerf: false, fov: 55, cameraDistance: 1,
   lookSens: 1, touchLookSens: 1, padLookSens: 1, invertY: false,
   touchSize: 1, touchOpacity: 0.75, steerMode: 'slider', touchPos: {}, keys: {},
-  volMaster: 0.8, volFx: 1, volAmb: 0.8, minimap: true, subtitles: true, headBob: 0.6,
+  volMaster: 0.8, volFx: 1, volAmb: 0.8, volBirds: 0.7, minimap: true, subtitles: true, headBob: 0.6,
 };
 const KEY = 'bern-city.settings';
 type L = (s: Settings, key: keyof Settings) => void;

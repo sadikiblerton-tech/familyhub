@@ -13,6 +13,7 @@ import { Pipeline } from '../render/pipeline';
 import { CameraSystem } from '../render/camera';
 import { Ui } from '../ui/ui';
 import { AudioEngine } from '../audio/audio';
+import type { Perches } from '../audio/birds';
 import { Ladder, Pacer, PERF, Slices } from './perf';
 import { Zones } from './zones';
 import { loadGroup } from './packs';
@@ -93,7 +94,7 @@ export class Game {
   /** Everything that is not needed for the first steps arrives while the game runs: people, the far quarter, the rooms. */
   async background(rooms: () => Promise<void>) {
     const wait = (s: number) => new Promise<void>((r) => setTimeout(r, s * 1000)), job = async (name: string, f: () => Promise<unknown>, stay = false) => { for (let i = 0; i < 3 || stay; i++) try { await f(); return; } catch (e) { if (i === 2) this.report(name, e); await wait(Math.min(60, 4 * 1.6 ** Math.min(i, 8))); } };
-    void job('Karte', () => this.ui.map.load(this.assets)); await job('Figuren', () => loadGroup('people')); for (const s of [...this.ctx.systems.values()]) if (s.late) { await job(s.id, () => s.late!()); await this.upload(); } await job('Wohnung', rooms, true); /* without its rooms the flat cannot be shown, so this one never gives up */ await this.upload(); this.assets.forget(); this.complete = true;
+    void job('Karte', () => this.ui.map.load(this.assets)); void job('Vögel', async () => { this.audio.birds.perches = () => (this.ctx.systems.get('world') as unknown as { vegetation?: { trees?: Perches } } | undefined)?.vegetation?.trees ?? null; this.audio.setBirds(await this.assets.bin('audio/birds.mp3')); }); await job('Figuren', () => loadGroup('people')); for (const s of [...this.ctx.systems.values()]) if (s.late) { await job(s.id, () => s.late!()); await this.upload(); } await job('Wohnung', rooms, true); /* without its rooms the flat cannot be shown, so this one never gives up */ await this.upload(); this.assets.forget(); this.complete = true;
   }
   private async addSystem(s: ISystem, progress: (f: number, label: string) => void): Promise<boolean> {
     try { await s.init(this.ctx, progress); this.ctx.systems.set(s.id, s); return true; } catch (e) { this.report(`${s.id}.init`, e); return false; }

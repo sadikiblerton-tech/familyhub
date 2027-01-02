@@ -19,7 +19,7 @@ START = (188, -80)
 def group(n):
     if n.startswith('models/character/npc_'): return 'people'
     if n.startswith('models/interior/') and not FLAT_FIRST.match(n): return 'flat'
-    if n == 'world/landcover.json': return 'later'
+    if n == 'world/landcover.json' or n.startswith('audio/'): return 'later'
     m = re.match(r'world/buildings_tiles/tile_(\d+)_(\d+)\.glb', n)
     if m and T:
         x = T['x0'] + int(m[1]) * T['size']; z = T['z0'] + int(m[2]) * T['size']; s = T['size']
