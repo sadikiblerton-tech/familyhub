@@ -3,10 +3,12 @@ import * as THREE from 'three';
 import { GROUP, type GameContext, type ISystem } from '../core/types';
 import type { Ui } from '../ui/ui';
 import { groups, type Physics } from '../physics/physics';
+import type { Input } from '../input/input';
 import type { CameraSystem } from '../render/camera';
 import type { PlayerController } from '../character/index';
 import type { CarKind, Vehicle, VehicleSystem } from '../vehicle/index';
 import { CarEntry } from './entry';
+import { walkPath } from './path';
 import { Navigation, type Place } from './nav';
 import { Phone } from './phone';
 import { Router, type RoadData } from './route';
@@ -14,7 +16,7 @@ import { Router, type RoadData } from './route';
 export type Chapter = 'wake' | 'morning' | 'lift' | 'car' | 'out' | 'free';
 interface Anchor { pos: [number, number, number]; heading: number; free?: boolean }
 type IEvent = { type: string; zone?: string; [k: string]: unknown };
-interface InteriorLike extends ISystem { anchors: Record<string, Anchor>; zone: string | null; asleep(): void; wakeUp(): Promise<void>; on(f: (e: IEvent) => void): () => void; group: THREE.Object3D; phoneTaken: boolean; takePhone(): void; landing?(): THREE.Vector3; phoneNode: THREE.Object3D | null }
+interface InteriorLike extends ISystem { anchors: Record<string, Anchor>; zone: string | null; roomsReady: boolean; roomAt(p: THREE.Vector3): string | null; loadRooms(): Promise<void>; asleep(): void; wakeUp(): Promise<void>; on(f: (e: IEvent) => void): () => void; group: THREE.Object3D; phoneTaken: boolean; takePhone(): void; landing?(): THREE.Vector3; phoneNode: THREE.Object3D | null }
 interface TransitLike extends ISystem { ride: unknown; abort?(): void; hub: { claim(v: unknown, on: boolean): void }; departures(id: string): { line: string; dest: string; min: number }[] }
 interface Saved { chapter: Chapter; seated: boolean; stand: number[]; h: number; nav: Place | null; engine: boolean }
 /** World rectangle in which play is possible; outside there is only background. */
@@ -27,24 +29,27 @@ export class Gameplay implements ISystem {
   private get P() { return this.ctx.systems.get('player') as PlayerController | undefined; } private get V() { return this.ctx.systems.get('vehicles') as VehicleSystem | undefined; } private get I() { return this.ctx.systems.get('interior') as InteriorLike | undefined; } private get T() { return this.ctx.systems.get('transit') as TransitLike | undefined; } private get cam() { return this.ctx.systems.get('camera') as CameraSystem | undefined; }
 
   async init(ctx: GameContext, progress?: (f: number, label: string) => void): Promise<void> {
-    this.ctx = ctx; const P = this.P, V = this.V, ui = ctx.ui as unknown as Ui; if (!P || !V) return; progress?.(0, 'Spiel'); this.entry = new CarEntry(ctx, P, V); this.entry.onState = (s) => { if (s === 'enter' && this.chapter === 'car') this.ctx.ui.objective(null); if (s === 'drive' && (this.chapter === 'car' || this.chapter === 'lift' || this.chapter === 'morning')) this.to(this.below(this.car!.object.position) ? 'out' : 'free'); };
+    this.ctx = ctx; const P = this.P, V = this.V, ui = ctx.ui as unknown as Ui; if (!P || !V) return; progress?.(0, 'Spiel'); this.entry = new CarEntry(ctx, P, V); this.entry.onState = (s) => { (ctx.input as Input).touch.root.classList.toggle('busy', s !== 'foot' && s !== 'drive');  if (s === 'enter' && this.chapter === 'car') this.ctx.ui.objective(null); if (s === 'drive' && (this.chapter === 'car' || this.chapter === 'lift' || this.chapter === 'morning')) this.to(this.below(this.car!.object.position) ? 'out' : 'free'); };
     const a = this.I?.anchors.player_car; this.car = a ? await V.spawn('kombi', a.pos[0], a.pos[1] + .04, a.pos[2], a.heading, { player: true }) : await V.spawn('kombi', 192, 8, -84, -2.95, { player: true }); this.car.setLocked(true);
     progress?.(.4, 'Tiefgarage'); await this.park(); this.walls();
     const [road, bld, site] = await Promise.all([ctx.assets.json<RoadData>('world/roads.json'), ctx.assets.json<{ addr?: string; ring: number[][] }[]>('world/buildings.json'), ctx.assets.json<{ exitPath: number[][]; ramp: { centreline: number[][] } }>('models/interior/site.json').catch(() => null)]); this.router = new Router(road);
     this.nav = new Navigation(ctx, this.router, ui.map, () => { const d = this.entry.driving, c = this.car!, p = d ? c.object.position : P.position; return { x: p.x, y: p.y, z: p.z, heading: d ? c.heading : P.heading, car: d, below: this.below(p) }; }); if (site) this.nav.garagePath = [...[...site.ramp.centreline].reverse(), ...site.exitPath]; this.nav.places = this.places(road, bld);
     this.phone = new Phone({ game: ui.game, player: () => P, nav: this.nav, car: () => this.car, inHand: () => this.I?.phoneNode ?? null, canHold: () => P.enabled, free: () => this.chapter === 'free', resetCar: () => this.resetCar(), departures: (id) => this.T?.departures(id) ?? [], stops: () => road.stops.filter((s) => s.mode === 'tram').map((s) => ({ id: s.id, name: s.name })) });
     this.phone.request = () => this.usePhone(); ui.overlay = { open: () => this.phone.open, back: () => { if (this.phone.app === 'home') this.phone.close(); else this.phone.show('home'); } };
-    if (this.car.screens) this.car.screens.mapPainter = (g, x, z, h) => this.nav.paint(g, x, z, h);
-    ctx.ui.addInteraction({ id: 'car_in', label: 'Einsteigen', position: this.pos, radius: 2.9, priority: 1, enabled: () => this.entry.state === 'foot' && P.enabled && !!this.car && Math.abs(this.car.speed) < .5 && Math.abs(this.car.object.position.y - P.position.y) < 1, act: () => void this.entry.enter(this.car!).then((m) => { if (m) ctx.ui.toast(m); }) });
+    if (this.car.screens) {
+      // Both screens are 4 MB of picture that goes to the graphics chip with every redraw: often only for the eye inside the car.
+      const S = this.car.screens, draw = S.update.bind(S); S.mapPainter = (g, x, z, h) => this.nav.paint(g, x, z, h); S.update = (s, t) => draw(s, t, this.cam?.mode === 'first' ? (ctx.quality.lite ? 8 : 15) : 1.5);
+    }
+    ctx.ui.addInteraction({ id: 'car_in', label: 'Einsteigen', position: this.pos, radius: 2.9, priority: 1, enabled: () => this.entry.state === 'foot' && P.enabled && !!this.car && Math.abs(this.car.speed) < .5 && Math.abs(this.car.object.position.y - P.position.y) < 1 && this.reach(), act: () => void this.entry.enter(this.car!).then((m) => { if (m) ctx.ui.toast(m); }) });
     ctx.ui.addInteraction({ id: 'car_out', label: 'Aussteigen', position: this.pos, radius: 6, enabled: () => this.entry.driving && Math.abs(this.car!.speed) < .5, act: () => { const m = this.entry.exit(); if (m) ctx.ui.toast(m); } });
     // the city is streamed: never drive or walk onto ground that has not arrived yet
-    const W = ctx.systems.get('world') as unknown as { ready?(p: THREE.Vector3, r: number): boolean; stream?(p: THREE.Vector3): void } | undefined; let held = 0; if (W?.ready) ui.game.hold = () => { const o = P.rig.object.position, r = this.entry.driving ? 12 + Math.abs(this.car!.speed) * 2.5 : this.T?.ride ? 25 : 8; if (W.ready!(o, r)) { held = 0; return false; } W.stream?.(o); if (++held === 30) ctx.ui.toast('Umgebung wird geladen …', 4000); return true; };
+    const W = ctx.systems.get('world') as unknown as { ready?(p: THREE.Vector3, r: number): boolean; stream?(p: THREE.Vector3): void } | undefined; let held = 0; if (W?.ready) ui.game.hold = () => { const o = P.rig.object.position, I = this.I, room = I && !I.roomsReady ? I.roomAt(this.tmp.copy(o).setY(o.y + .3)) : null; if (room && !['core', 'lift', 'garage'].includes(room)) { void I!.loadRooms().catch(() => undefined); if (++held === 2) ctx.ui.toast('Wohnung wird geladen …', 4000); return true; } const r = this.entry.driving ? 12 + Math.abs(this.car!.speed) * 2.5 : this.T?.ride ? 25 : 8; if (W.ready!(o, r)) { held = 0; return false; } W.stream?.(o); if (++held === 30) ctx.ui.toast('Umgebung wird geladen …', 4000); return true; };
     this.I?.on((e) => this.event(e)); progress?.(1, 'Spiel');
   }
   private below(p: THREE.Vector3) { const W = this.ctx.systems.get('world') as unknown as { height?(x: number, z: number): number } | undefined, g = W?.height?.(p.x, p.z); return g !== undefined && p.y < g - 1.6; }
   /** Neighbours' cars in the occupied bays; they cost nothing while nobody is in the garage. */
   private async park() {
-    const A = this.I?.anchors; if (!A) return; const b = Object.entries(A).filter(([k, v]) => k.startsWith('bay_') && v.free === false).slice(0, this.ctx.quality.mobile ? 4 : 8); let i = 0;
+    const A = this.I?.anchors; if (!A) return; const b = Object.entries(A).filter(([k, v]) => k.startsWith('bay_') && v.free === false).slice(0, this.ctx.quality.mobile || this.ctx.quality.lite ? 4 : 8); let i = 0;
     for (const [, v] of b) { const [k, c] = PARKED[i++ % PARKED.length], q = await this.V!.spawn(k, v.pos[0], v.pos[1] + .02, v.pos[2], v.heading + (i % 3 === 0 ? .03 : -.01), { color: c, kinematic: true }); q.engineOn = false; q.controls.handbrake = true; q.setLocked(true); q.lights.blinkL = q.lights.blinkR = false; this.T?.hub.claim(q, true); this.parked.push(q); }
   }
   /** Invisible limits at the edge of the built quarter. */
@@ -57,8 +62,13 @@ export class Gameplay implements ISystem {
   }
 
   // ---------------------------------------------------------------- flow
-  /** Called once when play begins. `fresh` starts the morning, otherwise the loaded state continues. */
-  begin(fresh: boolean) { if (!fresh || !this.I || !this.P) { if (this.chapter === 'wake') void this.morning(); return; } this.ctx.env.hour = 7.5; void this.morning(); }
+  /** Called once when play begins. `fresh` starts the morning in the flat or, with `where` = 'street', beside the car; otherwise the loaded state continues. */
+  begin(fresh: boolean, where: 'flat' | 'street' = 'flat') { if (fresh && where === 'street' && this.P) return this.street(); if (!fresh || !this.I || !this.P) return; this.ctx.env.hour = 7.5; void this.morning(); }
+  /** Start outside: the car stands at the kerb in front of the house, everything for the day is packed. */
+  private street() {
+    const P = this.P!, gy = (x: number, z: number) => { const s = this.surface(x, z, 8); return this.ctx.physics.groundAt(x, z, s + 2, 5)?.y ?? s; }; this.ctx.env.hour = 9.5; this.I?.takePhone();
+    if (this.car) this.car.place(191.5, gy(191.5, -84) + .05, -84, -2.95); P.teleport(new THREE.Vector3(188.6, gy(188.6, -85), -85), -2.6); this.cam?.snap(-2.6); this.chapter = 'out'; this.to('free');
+  }
   async morning(): Promise<void> { const I = this.I!; this.done.clear(); this.to('wake'); I.asleep(); this.ctx.ui.toast('Donnerstag, 07:30. Bethlehem, Bern.', 3600); await I.wakeUp(); this.to('morning'); }
   private to(c: Chapter) { if (c === this.chapter && c !== 'wake') return; const was = this.chapter; this.chapter = c; this.ctx.ui.objective(GOAL[c]); if (c === 'free' && was !== 'free') this.ctx.ui.toast(this.ctx.input.isTouch ? 'Ab hier bist du frei. Navigation und Wetter findest du im Handy.' : 'Ab hier bist du frei. Mit T öffnest du das Handy mit Navigation und Wetter.', 6000); }
   private event(e: IEvent) {
@@ -76,12 +86,18 @@ export class Gameplay implements ISystem {
     // the camera inside the head must not see the head
     const h = P.rig.joint('head', this.tmp); P.hideHead = !P.enabled && this.entry.state !== 'foot' && h.distanceToSquared(this.ctx.camera.position) < .1;
     if (P.enabled && this.entry.state === 'foot') { this.stand.copy(p); this.standH = P.heading; }
-    const near = this.ctx.camera.position.y < 7.2 && Math.hypot(this.ctx.camera.position.x - 190, this.ctx.camera.position.z + 35) < 70; for (const q of this.parked) if (q.object.visible !== near) q.object.visible = near;
-    if (c) { const I = this.I as unknown as { garageShown?: boolean; roomAt?(p: THREE.Vector3): string | null } | undefined; c.object.visible = I?.garageShown !== false || this.entry.state !== 'foot' || I.roomAt?.(c.object.position) !== 'garage'; } // the own car under ground costs as much as a house while nobody can see it
+    const near = this.ctx.camera.position.y < 7.2 && Math.hypot(this.ctx.camera.position.x - 190, this.ctx.camera.position.z + 35) < 70; for (const q of this.parked) if (!near) q.object.visible = false; // the vehicle package has already hidden what no camera can see
+    if (c) c.keep = this.entry.state !== 'foot';
     if (this.chapter === 'out' && c && !this.below(c.object.position) && c.object.position.z < -72) this.to('free'); if ((this.chapter === 'lift' || this.chapter === 'car' || this.chapter === 'morning') && P.enabled && !this.I?.zone && Math.hypot(p.x - 180, p.z + 40) > 45) this.to('free');
     this.edgeT -= dt; const q = this.entry.driving ? c!.object.position : p; if (this.edgeT <= 0 && (q.x < EDGE.x0 + 5 || q.x > EDGE.x1 - 5 || q.z < EDGE.z0 + 5 || q.z > EDGE.z1 - 5)) { this.edgeT = 12; this.ctx.ui.toast('Hier endet das gebaute Quartier.'); } this.rescue(dt);
   }
-  private tmp = new THREE.Vector3();
+  private tmp = new THREE.Vector3(); private reachT = -1; private reachOk = false;
+  /** False when a wall or a closed door stands between the player and the car: nothing in the line of sight, or a short way around it. */
+  private reach(): boolean {
+    const now = this.ctx.time.elapsed; if (Math.abs(now - this.reachT) < .4) return this.reachOk; this.reachT = now; const ph = this.ctx.physics as Physics, c = this.car!, a = this.P!.position.clone(), b = this.pos.clone(); a.y += 1.1; b.y = Math.max(b.y, a.y - .4);
+    const d = b.sub(a), l = d.length(), hit = l < .05 ? null : ph.world.castRay(new ph.R.Ray(a, d.multiplyScalar(1 / l)), l, true, ph.R.QueryFilterFlags.EXCLUDE_SENSORS, groups(0xffff, GROUP.STATIC | GROUP.DOOR));
+    if (!hit) return this.reachOk = true; const p = walkPath(ph, this.P!.position.clone(), c.object.localToWorld(new THREE.Vector3(c.spec.width / 2 + .45, 0, 0)).setY(this.P!.position.y), .27); let n = 0, q = this.P!.position; for (const v of p ?? []) { n += v.distanceTo(q); q = v; } return this.reachOk = !!p && n < 7;
+  }
   /** A car on its roof, or anything that has left the world, is put back. */
   private rescue(dt: number) {
     const c = this.car, P = this.P!; if (!c) return; const up = this.tmp.set(0, 1, 0).applyQuaternion(c.object.quaternion).y, lost = c.object.position.y < -40; this.flip = lost || up < .35 && Math.abs(c.speed) < 1 ? this.flip + dt : 0;
@@ -105,13 +121,15 @@ export class Gameplay implements ISystem {
     return false;
   }
   private after(c: Vehicle) { c.controls.handbrake = true; if (this.entry.driving) this.cam?.snap(c.heading); this.ctx.ui.toast('Dein Auto steht wieder auf freier Fahrbahn.'); }
-  serialize(): Saved { const E = this.entry, seated = E.state === 'drive'; let s = this.stand.clone(); if (this.T?.ride) { const r = this.P!.rig.object.position; let b: number[] | null = null, bd = Infinity; for (const q of this.router.data.stops) { const d = Math.hypot(q.x - r.x, q.z - r.z); if (q.mode === 'tram' && q.platform && d < bd) { bd = d; b = q.platform.reduce((m, v) => [m[0] + v[0] / q.platform!.length, m[1] + v[1] / q.platform!.length], [0, 0]); } } if (b) s = new THREE.Vector3(b[0], this.surface(b[0], b[1], r.y), b[1]); }
+  serialize(): Saved { const E = this.entry, seated = E.state === 'drive'; let s = this.stand.clone(); const bed = this.I?.anchors.spawn; if (this.chapter === 'wake' && bed) s.set(...bed.pos); else if (this.T?.ride) { const r = this.P!.rig.object.position; let b: number[] | null = null, bd = Infinity; for (const q of this.router.data.stops) { const d = Math.hypot(q.x - r.x, q.z - r.z); if (q.mode === 'tram' && q.platform && d < bd) { bd = d; b = q.platform.reduce((m, v) => [m[0] + v[0] / q.platform!.length, m[1] + v[1] / q.platform!.length], [0, 0]); } } if (b) s = new THREE.Vector3(b[0], this.surface(b[0], b[1], r.y), b[1]); }
     else if (this.I?.zone === 'lift' && this.I.landing) s = this.I.landing(); // never inside the shaft: the cabin is elsewhere after loading
     return { chapter: this.chapter, seated, stand: s.toArray(), h: this.standH, nav: this.nav.target, engine: !!this.car?.engineOn }; }
   /** Ground including the raised pavement; `groundAt` from above would find the roof of a shelter. */
   private surface(x: number, z: number, y: number) { const W = this.ctx.systems.get('world') as unknown as { ground?(x: number, z: number): number } | undefined; return W?.ground?.(x, z) ?? y; }
   deserialize(d: unknown): void {
     const s = d as Saved; if (!s?.chapter || !this.entry) return; const P = this.P!; if (this.phone.open) this.phone.close(); this.T?.abort?.(); this.entry.reset(); this.nav.stop(); this.chapter = s.chapter; this.ctx.ui.objective(GOAL[s.chapter]);
+    // saved in bed: the morning starts again
+    if (s.chapter === 'wake' && this.I) { this.ctx.input.mode = 'foot'; if (this.car) this.car.engineOn = false; void this.morning(); return; }
     if (s.seated && this.car) this.entry.place(this.car); else if (s.stand?.every(Number.isFinite)) { if (!P.enabled) P.setEnabled(true); const g = this.ctx.physics.groundAt(s.stand[0], s.stand[2], s.stand[1] + 1, 60); P.teleport(new THREE.Vector3(s.stand[0], g?.y ?? s.stand[1], s.stand[2]), s.h ?? 0); this.cam?.setSubject(P.subject, .001); this.cam?.snap(s.h ?? 0); if (this.car) this.car.engineOn = false; this.ctx.input.mode = 'foot'; }
     if (s.nav) this.nav.start(s.nav);
   }

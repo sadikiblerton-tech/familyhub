@@ -1,4 +1,52 @@
 # Testergebnisse
+## Boden in kleinen Stücken, 2.1.2027
+Nach der Änderung in `src/world/tiles.ts` alle Gruppen erneut: **182 PASS, 0 FAIL** (30, 75, 19, 15, 23, 20). Die letzte Gruppe brach zuerst ab, weil ihr Testserver nicht mehr erreichbar war, und bestand in der Wiederholung. `tools/vehicle`, `tools/sim` und `tools/character` bestanden.
+- Kacheln sechsmal geladen und verworfen: kein Kollisionskörper bleibt übrig.
+- Gepackter Bau mit Berührungen: Strasse (einsteigen, kurze Fahrt bis 43 km/h, aussteigen) und Wohnung bis ins Treppenhaus ohne Fehler im Spielprotokoll. Die lange Strecke (591 m) lief nur im Spieltest, nicht im gepackten Bau; dort blieb der einfache Testfahrer an der Garagenrampe hängen.
+
+## Korrekturen nach zwei Durchsichten, 2.1.2027
+Spieltest gegen den Entwicklungsserver, Voreinstellung `performance`, in sechs Aufrufen nach der letzten Änderung am Programm: **182 PASS, 0 FAIL**.
+
+| Gruppen | PASS | FAIL |
+|---|---|---|
+| weg, fahrt | 30 | 0 |
+| wand, hang | 75 | 0 |
+| eng, abbruch | 19 | 0 |
+| tram, wetter | 15 | 0 |
+| handy, speichern, taste, stand | 23 | 0 |
+| budget, hintergrund, touch | 20 | 0 |
+
+- `tools/vehicle/test.mjs` 83/83, `tools/sim/test.mjs` und `tools/character/test.mjs` alle bestanden, `npx tsc --noEmit` ohne Fehler.
+- Gepackter Bau unter strenger Inhaltsrichtlinie, Telefon-Fenster 852×393: Strasse (gehen, Einsteigen antippen, auf 32 km/h fahren, bremsen, Aussteigen antippen) und Wohnung (aufwachen, aufstehen, gehen), keine gemeldeten Fehler. Gehen und Fahren sind eingespeiste Eingaben, nur das Ein- und Aussteigen ist eine Berührung.
+- Mit Bildern vor und nach der Korrektur geprüft: Sonne durch Häuser und in der Wohnung, Kronen bei Tag und Nacht, Spielturm, Balkone, Frisur, Cockpit, Schaufenster, Zimmertüren, Lift, Schlafanzug, Kamera beim Ein- und Aussteigen, Tiefgarage, Schwertlilien, Fahrgäste durch die Scheiben des Trams.
+- Bilder aus dem gepackten Bau: `test-out/final` (12), Gegenüberstellung mit der früheren Telefonfassung: `test-out/vergleich` (16). Beide liegen nicht im Archiv.
+- Nicht geprüft: Safari, echtes iPhone, Bildrate, Ton, ein ganzer Durchgang von Hand.
+
+## Ruckeln, Download, Wohnung, 2.1.2027
+Spieltest gegen den Entwicklungsserver, Voreinstellung `performance`, in sechs Aufrufen: **182 PASS, 0 FAIL** (30, 75, 19, 15, 23, 20; Gruppen wie unten). Danach wurde nur noch die Bettdecke geändert; weg, handy, speichern und stand liefen damit erneut: 35 PASS, 0 FAIL.
+
+- `tools/vehicle/test.mjs` 83/83, `tools/sim/test.mjs` und `tools/character/test.mjs` alle bestanden, `npx tsc --noEmit` ohne Fehler.
+- Gepackter Bau unter strenger Inhaltsrichtlinie, Telefon-Fenster 852×393: Strasse (gehen, Einsteigen antippen, auf 32 km/h fahren, bremsen, aussteigen) und Wohnung (aufwachen, aufstehen, gehen) ohne Fehler im Spielprotokoll. Gehen und Fahren kamen als eingespeiste Eingabe, nur das Ein- und Aussteigen als Berührung. Die Strasse lief vor der letzten Änderung an der Bettdecke.
+- Alle Pakete unter 12 MB. Nicht geprüft: Safari, echtes iPhone, Grafikspeicher in dieser Runde.
+
+## Gemeinsamer Stand, 2.1.2027
+Spieltest gegen den Entwicklungsserver, Voreinstellung `performance`, in sechs Aufrufen. Zusammen **182 PASS, 0 FAIL** (Ladetest und Schlusskontrolle je Aufruf mitgezählt).
+
+| Gruppen | PASS | FAIL |
+|---|---|---|
+| weg, fahrt | 30 | 0 |
+| wand, hang | 75 | 0 |
+| eng, abbruch | 19 | 0 |
+| tram, wetter | 15 | 0 |
+| handy, speichern, taste, stand | 23 | 0 |
+| budget, hintergrund, touch | 20 | 0 |
+
+- Vor der Korrektur fiel eine Prüfung durch: am Hang mit 10 Grad war die Hand 4.6 statt höchstens 4 cm vom Griff. Jetzt geht die Figur dort stärker in die Knie, gemessen 3.3 cm. Die Grenze blieb gleich.
+- Nach den letzten Änderungen an Spiegelkarten und Schatten der Wohnung liefen nur weg, fahrt, budget, hintergrund und touch erneut, alle ohne Fehler.
+- `tools/vehicle/test.mjs` 83/83, `tools/sim/test.mjs` und `tools/character/test.mjs` alle bestanden. Der Figurentest braucht die Rohdaten in `test-out/character/raw`, die nicht im Archiv liegen.
+- **Gepackter Bau mit echten Berührungen** (852×393, Dichte 3, iPhone-Kennung). Strasse: umsehen, gehen, zur Fahrertür, Einsteigen antippen (Tür geht auf, Figur bleibt sichtbar, 7.9 s), Gas und Lenken gleichzeitig bis 40 km/h, bremsen, aussteigen (6.0 s), weitergehen, Handy öffnen. Wohnung: aufstehen und gehen. Alles bestanden, keine gemeldeten Fehler. Getestet ist Chromium, nicht Safari.
+
+## Frühere Stände
 Stand nach dem Paket `fixes`, 2.1.2027 (UTC), headless Chromium mit Software-Rendering, Voreinstellung `performance`, gegen den Entwicklungsserver. Der Spieltest lief in fünf Aufrufen nacheinander, nicht als ein einziger Durchgang; Ladetest und Schlusskontrolle (je Aufruf 4 Zeilen) sind darum mehrfach gezählt. Zusammen **178 PASS, 0 FAIL**.
 
 | Gruppen (`node tools/playtest.mjs --only ...`) | PASS | FAIL | Ende |

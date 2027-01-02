@@ -1,6 +1,7 @@
 // HDR pipeline: MSAA scene -> ambient occlusion, wet reflections, metering, bloom, depth of field -> filmic output.
 import * as THREE from 'three';
 import type { EngineQuality } from '../core/quality';
+import { PERF } from '../core/perf';
 import type { Environment } from './environment';
 import { Fx } from './fx';
 
@@ -211,39 +212,61 @@ export class Pipeline {
     this.fUp = new Fx(BLOOM_UP, { tA: T(), tB: T(), uD: V2(), uK: N(1) });
     this.fDof = new Fx(DOF, { ...dep(), tScene: T(), uLens: { value: new THREE.Vector4() }, uPx: V2() }, { TAPS: 72 });
     this.fFinal = new Fx(FINAL, { ...dep(), tScene: T(), tAo: T(), tSsr: T(), tBloom: T(), tExp: T(), uPx: V2(), uAoPx: V2(), uWb: { value: this.wb }, uSkyH: { value: new THREE.Color() }, uSkyZ: { value: new THREE.Color() }, uKey: N(0.18), uEv: N(0), uBloom: N(0.016), uT: N(0), uSharp: N(0.1), uGrain: N(0.011), uVig: N(0.22), uFlashK: N(0), uViewInv: { value: new THREE.Matrix3() } }, { SHARPEN: 1, USE_BLOOM: 1, ...(q.ao ? { USE_AO: 1 } : {}), ...(q.ssr ? { USE_SSR: 1 } : {}) });
+    this.small = q.lite && this.probeSmall(q.msaa);
     const small = (w: number) => new THREE.WebGLRenderTarget(w, w, { type: THREE.HalfFloatType, format: THREE.RedFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     this.meter = small(32); this.exp = [small(1), small(1)];
   }
   get size() { return { w: this.w, h: this.h }; }
-  private rt(w: number, h: number, format: THREE.PixelFormat = THREE.RGBAFormat) { return new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type: THREE.HalfFloatType, format, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); }
+  /** 32 bit HDR format: half the memory traffic of RGBA16F on tile based GPUs. Needs no alpha, so only without wet reflections. */
+  private small = false;
+  private rt(w: number, h: number, format: THREE.PixelFormat = THREE.RGBAFormat) { const s = this.small && format === THREE.RGBAFormat; return new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), { type: s ? THREE.UnsignedInt101111Type : THREE.HalfFloatType, format: s ? THREE.RGBFormat : format, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); }
   setSize(cssW: number, cssH: number) { this.cssW = cssW; this.cssH = cssH; this.alloc(); }
+  /** Depth of field is the only effect on phones that reads depth; the texture exists while the lens is used. */
+  private get wantDepth() { return !this.q.lite || this.lens.fstop > 0; }
   private alloc() {
-    const pr = this.q.pixelRatio, W = Math.round(this.cssW * pr), H = Math.round(this.cssH * pr);
-    this.gl.setPixelRatio(pr); this.gl.setSize(this.cssW, this.cssH, false);
-    const w = Math.max(2, Math.round(W * this.scale)), h = Math.max(2, Math.round(H * this.scale));
-    if (w === this.w && h === this.h) return;
-    this.w = w; this.h = h; this.disposeTargets();
-    const depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType); depthTexture.minFilter = depthTexture.magFilter = THREE.NearestFilter;
-    this.main = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: this.q.msaa, depthTexture, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    const pr = this.q.pixelRatio, W = Math.round(this.cssW * pr), H = Math.round(this.cssH * pr), cv = `${this.cssW}x${this.cssH}@${pr}`;
+    // Setting the canvas size clears it, so this happens on real size changes only.
+    if (cv !== this.canvas) { this.canvas = cv; this.gl.setPixelRatio(pr); this.gl.setSize(this.cssW, this.cssH, false); }
+    const w = Math.max(2, Math.round(W * this.scale)), h = Math.max(2, Math.round(H * this.scale)), dep = this.wantDepth;
+    if (w === this.w && h === this.h && dep === this.dep) return;
+    this.w = w; this.h = h; this.dep = dep; this.disposeTargets();
+    const opt: THREE.RenderTargetOptions = { type: this.small ? THREE.UnsignedInt101111Type : THREE.HalfFloatType, format: this.small ? THREE.RGBFormat : THREE.RGBAFormat, samples: this.q.msaa, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+    if (dep) { const d = new THREE.DepthTexture(w, h, THREE.UnsignedIntType); d.minFilter = d.magFilter = THREE.NearestFilter; opt.depthTexture = d; } else opt.resolveDepthBuffer = false;
+    this.main = new THREE.WebGLRenderTarget(w, h, opt);
     const hw = Math.ceil(w / 2), hh = Math.ceil(h / 2);
     if (this.q.ao) this.ao = [0, 1].map(() => { const r = this.rt(hw, hh, THREE.RGFormat); r.texture.minFilter = r.texture.magFilter = THREE.NearestFilter; return r; });
     if (this.q.ssr) this.ssr = this.rt(hw, hh);
-    let bw = Math.ceil(w / 4), bh = Math.ceil(h / 4);
-    for (let i = 0; i < 5; i++) { this.bloom.push(this.rt(bw, bh), this.rt(bw, bh)); bw = Math.ceil(bw / 2); bh = Math.ceil(bh / 2); }
+    let bw = Math.ceil(w / 4), bh = Math.ceil(h / 4); this.levels = this.q.lite ? 3 : 5;
+    for (let i = 0; i < this.levels; i++) { this.bloom.push(this.rt(bw, bh), this.rt(bw, bh)); bw = Math.ceil(bw / 2); bh = Math.ceil(bh / 2); }
   }
+  private canvas = ''; private dep = true; private levels = 5; private meterN = 0; private meterDt = 0;
   private disposeTargets() { this.main?.depthTexture?.dispose(); this.main?.dispose(); this.ao.forEach((r) => r.dispose()); this.ao = []; this.ssr?.dispose(); this.bloom.forEach((r) => r.dispose()); this.bloom = []; this.dofRt?.dispose(); this.dofRt = null; }
-  setScale(s: number) { s = Math.max(0.8, Math.min(1, s)); if (Math.abs(s - this.scale) > 0.001) { this.scale = s; this.alloc(); } }
+  setScale(s: number) { s = Math.max(0.5, Math.min(1, s)); if (Math.abs(s - this.scale) > 0.001) { this.scale = s; this.alloc(); } }
+  /** All targets are made again after a lost context or a change of the sample count. */
+  rebuild() { this.w = this.h = 0; this.canvas = ''; this.alloc(); this.snap = 3; }
+  /** Asks the driver whether the small HDR format can be rendered with multisampling. */
+  private probeSmall(samples: number): boolean {
+    const g = this.gl.getContext() as WebGL2RenderingContext; if (!g.getExtension('EXT_color_buffer_float') && !g.getExtension('EXT_color_buffer_half_float')) return false; let ok = false;
+    try {
+      const old = g.getParameter(g.RENDERBUFFER_BINDING) as WebGLRenderbuffer | null, fo = g.getParameter(g.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, r = g.createRenderbuffer(), f = g.createFramebuffer(), t = g.createTexture(), u = g.getParameter(g.TEXTURE_BINDING_2D) as WebGLTexture | null; while (g.getError() !== g.NO_ERROR) { /* clear */ }
+      g.bindRenderbuffer(g.RENDERBUFFER, r); g.renderbufferStorageMultisample(g.RENDERBUFFER, samples, g.R11F_G11F_B10F, 8, 8); g.bindFramebuffer(g.FRAMEBUFFER, f); g.framebufferRenderbuffer(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.RENDERBUFFER, r); ok = g.checkFramebufferStatus(g.FRAMEBUFFER) === g.FRAMEBUFFER_COMPLETE;
+      g.bindTexture(g.TEXTURE_2D, t); g.texStorage2D(g.TEXTURE_2D, 1, g.R11F_G11F_B10F, 8, 8); g.framebufferRenderbuffer(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.RENDERBUFFER, null); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, t, 0); ok = ok && g.checkFramebufferStatus(g.FRAMEBUFFER) === g.FRAMEBUFFER_COMPLETE && g.getError() === g.NO_ERROR;
+      g.bindFramebuffer(g.FRAMEBUFFER, fo); g.bindRenderbuffer(g.RENDERBUFFER, old); g.bindTexture(g.TEXTURE_2D, u); g.deleteFramebuffer(f); g.deleteRenderbuffer(r); g.deleteTexture(t); this.gl.resetState();
+    } catch { ok = false; }
+    return ok;
+  }
   /** Next frame jumps to the correct exposure (camera cuts, loading). */
   snapExposure() { this.snap = 3; }
 
   render(scene: THREE.Scene, cam: THREE.PerspectiveCamera, env: Environment, dt: number) {
-    const gl = this.gl, u = this.fFinal.uniforms; this.t += dt;
+    const gl = this.gl, u = this.fFinal.uniforms, lite = this.q.lite; this.t += dt; if (this.wantDepth !== this.dep) this.alloc();
     gl.toneMapping = THREE.NoToneMapping;
     const auto = gl.info.autoReset; gl.info.autoReset = false; gl.info.reset();
-    gl.setRenderTarget(this.main); gl.setClearColor(0x000000, 1); gl.clear(); gl.render(scene, cam);
-    this.drawn = { calls: gl.info.render.calls, triangles: gl.info.render.triangles };
+    gl.setRenderTarget(this.main); gl.setClearColor(0x000000, 1); // Phones: three.js clears after the shadow maps, so the picture is never written to memory and read back in between.
+    if (lite) { const ac = gl.autoClear; gl.autoClear = true; gl.render(scene, cam); gl.autoClear = ac; this.forgetDepth(); } else { gl.clear(); gl.render(scene, cam); }
+    this.drawn.calls = gl.info.render.calls; this.drawn.triangles = gl.info.render.triangles;
     const tanY = Math.tan(cam.fov * Math.PI / 360) / cam.zoom, dt2 = this.main.depthTexture;
-    const depth = (f: Fx) => { f.uniforms.tDepth.value = dt2; (f.uniforms.uNF.value as THREE.Vector2).set(cam.near, cam.far); (f.uniforms.uTan.value as THREE.Vector2).set(tanY * cam.aspect, tanY); };
+    const depth = (f: Fx) => { if (!dt2) return; f.uniforms.tDepth.value = dt2; (f.uniforms.uNF.value as THREE.Vector2).set(cam.near, cam.far); (f.uniforms.uTan.value as THREE.Vector2).set(tanY * cam.aspect, tanY); };
     const hx = 1 / Math.ceil(this.w / 2), hy = 1 / Math.ceil(this.h / 2);
     if (this.q.ao) {
       depth(this.fAo); (this.fAo.uniforms.uPx.value as THREE.Vector2).set(1 / this.w, 1 / this.h); this.fAo.uniforms.uR.value = this.aoRadius; this.fAo.render(gl, this.ao[0]);
@@ -266,32 +289,40 @@ export class Pipeline {
       (d.uLens.value as THREE.Vector4).set(s, cocK, this.h * 0.022, 0); this.fDof.render(gl, this.dofRt); src = this.dofRt.texture;
     }
     // Exposure.
-    this.fMeter.uniforms.tScene.value = src; this.fMeter.render(gl, this.meter);
+    // The eye adapts over a second: on phones every fourth picture is enough.
+    this.meterDt += dt; const meter = !lite || this.snap > 0 || this.meterN++ % 4 === 0, mdt = this.meterDt;
+    if (meter) { this.fMeter.uniforms.tScene.value = src; this.fMeter.render(gl, this.meter); this.meterDt = 0; }
     const a = this.fAdapt.uniforms, indoor = env.indoor, E = env.light.ground;
     // Expected scene luminance: outdoor mix of ground and facades, indoor a typical lit room.
     const out = Math.log2(Math.max(0.004, E * 0.16 / Math.PI)), inn = Math.log2(0.14);
     this.expected = THREE.MathUtils.lerp(out, Math.min(out, inn), indoor);
     a.tM.value = this.meter.texture; a.tPrev.value = this.exp[0].texture; a.uExpect.value = this.expected; a.uMix.value = THREE.MathUtils.lerp(0.5, 0.8, Math.max(indoor, env.night * 0.5));
-    a.uUp.value = 1 - Math.exp(-dt / 0.55); a.uDown.value = 1 - Math.exp(-dt / 1.3); a.uSnap.value = this.snap > 0 ? 1 : 0; if (this.snap > 0) this.snap--;
-    this.fAdapt.render(gl, this.exp[1]); this.exp.reverse();
+    a.uUp.value = 1 - Math.exp(-mdt / 0.55); a.uDown.value = 1 - Math.exp(-mdt / 1.3); a.uSnap.value = this.snap > 0 ? 1 : 0;
+    if (meter) { this.fAdapt.render(gl, this.exp[1]); this.exp.reverse(); }
     // Darker scenes stay darker: the key falls with scene luminance.
     const key = 0.25 * Math.pow(2, 0.6 * env.snow * (1 - env.night) * (1 - indoor) + 0.36 * Math.min(0, this.expected - 0.0) * (1 - indoor * 0.75)) * (1 - 0.14 * env.sky.uniforms.uOvercast.value * (1 - env.snow) * (1 - indoor));
     u.uKey.value = key; u.tExp.value = this.exp[0].texture;
     // Bloom pyramid.
-    const D = this.fDown.uniforms; D.tExp.value = this.exp[0].texture; D.uKey.value = key;
-    let from = src, fw = this.w, fh = this.h;
-    for (let i = 0; i < 5; i++) { const t = this.bloom[i * 2]; D.tA.value = from; D.uFirst.value = i === 0 ? 1 : 0; (D.uD.value as THREE.Vector2).set(1 / fw, 1 / fh); this.fDown.render(gl, t); from = t.texture; fw = t.width; fh = t.height; }
-    let up = this.bloom[8].texture;
-    for (let i = 3; i >= 0; i--) { const t = this.bloom[i * 2 + 1], U = this.fUp.uniforms; U.tA.value = up; U.tB.value = this.bloom[i * 2].texture; (U.uD.value as THREE.Vector2).set(1 / this.bloom[i * 2 + 2].width, 1 / this.bloom[i * 2 + 2].height); U.uK.value = 0.85; this.fUp.render(gl, t); up = t.texture; }
+    const D = this.fDown.uniforms, N = this.levels, on = !lite || PERF.bloom; D.tExp.value = this.exp[0].texture; D.uKey.value = key;
+    let from = src, fw = this.w, fh = this.h, up = this.exp[0].texture;
+    if (on) {
+      for (let i = 0; i < N; i++) { const t = this.bloom[i * 2]; D.tA.value = from; D.uFirst.value = i === 0 ? 1 : 0; (D.uD.value as THREE.Vector2).set(1 / fw, 1 / fh); this.fDown.render(gl, t); from = t.texture; fw = t.width; fh = t.height; }
+      up = this.bloom[(N - 1) * 2].texture;
+      for (let i = N - 2; i >= 0; i--) { const t = this.bloom[i * 2 + 1], U = this.fUp.uniforms; U.tA.value = up; U.tB.value = this.bloom[i * 2].texture; (U.uD.value as THREE.Vector2).set(1 / this.bloom[i * 2 + 2].width, 1 / this.bloom[i * 2 + 2].height); U.uK.value = 0.85; this.fUp.render(gl, t); up = t.texture; }
+    }
+    u.uBloom.value = on ? 0.016 * (lite ? 1.5 : 1) : 0;
     u.tBloom.value = up;
     // Partial white balance: the camera leans towards the illuminant but keeps warm evenings warm.
     const L = env.light, r = L.sun.r * 0.6 + L.sky.r, g = L.sun.g * 0.6 + L.sky.g, b = L.sun.b * 0.6 + L.sky.b, s = 0.42 * THREE.MathUtils.smoothstep(env.sunDir.y, -0.05, 0.05) * (1 - indoor * 0.45);
     this.wbT.set(Math.pow(g / Math.max(1e-5, r), s), 1, Math.pow(g / Math.max(1e-5, b), s)).clampScalar(0.8, 1.25);
-    this.wb.lerp(this.wbT, this.snap > 0 ? 1 : 1 - Math.exp(-dt / 2));
-    depth(this.fFinal); u.tScene.value = src; u.uEv.value = this.ev; u.uT.value = this.t * 7.13; (u.uPx.value as THREE.Vector2).set(1 / this.w, 1 / this.h); u.uSharp.value = 0.09 + (1 - this.scale) * 0.3;
+    this.wb.lerp(this.wbT, this.snap > 0 ? 1 : 1 - Math.exp(-dt / 2)); if (this.snap > 0) this.snap--;
+    depth(this.fFinal); u.tScene.value = src; u.uEv.value = this.ev; u.uT.value = this.t * 7.13; (u.uPx.value as THREE.Vector2).set(1 / this.w, 1 / this.h); u.uSharp.value = lite ? 0.06 + (1 - this.scale) * 0.2 : 0.09 + (1 - this.scale) * 0.3;
     this.fFinal.render(gl, null);
     gl.info.autoReset = auto;
   }
   private ssrClean = false; private wbT = new THREE.Vector3(1, 1, 1);
-  drawn = { calls: 0, triangles: 0 };
+  /** Draw calls and triangles of the last scene pass with its shadow maps. */ readonly drawn = { calls: 0, triangles: 0 };
+  /** The multisampled depth is never read again: a tile based GPU need not write it to memory. */
+  private forgetDepth() { const g = this.gl.getContext() as WebGL2RenderingContext; g.invalidateFramebuffer(g.DRAW_FRAMEBUFFER, this.depthOnly); }
+  private depthOnly = [0x8d00];
 }

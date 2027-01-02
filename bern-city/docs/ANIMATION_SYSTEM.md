@@ -8,7 +8,7 @@ Meter, y oben, Figur schaut nach +Z, links = +X. Kurs h: vorwaerts = (sin h, 0, 
 ## Ablauf je Bild (`CharacterRig.update`)
 1. **Blend Space**: benachbarte Gangarten werden nach der echten Geschwindigkeit gemischt, phasengleich ueber eine gemeinsame Schrittphase. Schrittlaenge und Kadenz folgen dem Tempo.
 2. **Fussabdruecke**: in der Standphase liegt der Fuss fest in der Welt. In der Schwungphase zielt er auf den Landepunkt aus Tempo und Kurve, mit Bodenhoehe aus `physics.groundAt`. Auf Stufen rutscht der Landepunkt bis 15 cm, bis die Sohle auf einer Stufe steht.
-3. **Stehen**: Atmung, Gewichtsverlagerung, Umsehen; beim Drehen am Ort werden die Fuesse einzeln umgesetzt.
+3. **Stehen**: Atmung, Gewichtsverlagerung (erste Variation nach 3 bis 7 s, dann alle 4 bis 13 s), Umsehen; beim Drehen am Ort werden die Fuesse einzeln umgesetzt.
 4. **Aktionen**: Ebene `full` oder `upper`, mit Ueberblendung. Folgeclips automatisch: `sit_down` -> `sit_idle`, `lie_down` -> `lie_idle`, `phone_out` -> `phone_use`.
 5. **Vorgaben von aussen**: Becken, Wirbelsaeule, Haende, Fuesse.
 6. **Blick**: Augen zuerst, dann Kopf, dann Oberkoerper. Lidschlag und Gesichtsmorphs.

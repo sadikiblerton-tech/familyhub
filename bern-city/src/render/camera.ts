@@ -61,8 +61,12 @@ export class CameraSystem implements ISystem {
   setSubject(s: CameraSubject | null, blend = 0.9) {
     this.subject = s; this.pivotY = NaN; if (!s) return;
     this.setMode(s.kind === 'foot' ? this.footMode : this.carMode, blend);
-    if (s.kind === 'vehicle') { this.rel.yaw = this.rel.pitch = 0; }
+    if (s.kind === 'vehicle') { this.rel.yaw = this.rel.pitch = 0; if (this.mode === 'chase' && this.behind(s) < 4.1) this.inside(blend); }
   }
+  /** Free distance behind a vehicle for the chase view. */
+  private behind(s: CameraSubject) { const b = s.position(V()), h = s.heading(); b.y += (s.height ?? 1.5) * 0.92; return this.phys.sweep(b, V().set(-Math.sin(h), 0.13, -Math.cos(h)).normalize(), 5.6, 0.2, GROUP.STATIC | GROUP.CAMERA_BLOCK, s.body); }
+  /** In a parking bay the view from behind would show nothing but the roof: the seat of the driver until there is room. The chosen view is kept. */
+  private inside(blend: number) { const keep = this.carMode; this.setMode('cockpit', blend); this.carMode = keep; this.auto = true; this.tightT = 0; }
   setMode(m: CameraMode, blend = 0.55) {
     this.auto = false; this.tightT = 0; const was = this.mode; this.mode = m; if (FOOT.includes(m)) this.footMode = m; else this.carMode = m;
     if (CAR.includes(m) && m !== was) { this.rel.yaw = this.rel.pitch = 0; }
@@ -98,9 +102,14 @@ export class CameraSystem implements ISystem {
 
   private begin(T: number) {
     if (!this.has) return;
-    this.off.T = Math.max(0.001, T); this.off.t = 0; this.pending = true;
+    this.pivot = null; this.off.T = Math.max(0.001, T); this.off.t = 0; this.pending = true;
   }
   private pending = false;
+  /** The running blend goes round this point instead of straight through what stands there (the roof of a car, the figure). */
+  private pivot: THREE.Vector3 | null = null; private arc = { a: 0, r: 0, y: 0, q: new THREE.Quaternion() };
+  /** Call right after the change of view that should go round `p`. */
+  around(p: THREE.Vector3) { if (this.off.t < this.off.T) this.pivot = p.clone(); }
+  private polar(pos: THREE.Vector3, quat: THREE.Quaternion, o: { a: number; r: number; y: number; q: THREE.Quaternion }) { const d = this.pivot!, x = pos.x - d.x, z = pos.z - d.z; o.a = Math.atan2(x, z); o.r = Math.hypot(x, z); o.y = pos.y; o.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -o.a).multiply(quat); }
 
   /** World move direction for an input axis pair, relative to the view. */
   moveDir(x: number, y: number, out: THREE.Vector3) { const s = Math.sin(this.yaw), c = Math.cos(this.yaw); return out.set(s * y - c * x, 0, c * y + s * x); }
@@ -145,11 +154,15 @@ export class CameraSystem implements ISystem {
     const o = this.off, q = this.out;
     if (this.pending) {
       this.pending = false; o.pos.copy(q.pos).sub(p.pos); o.quat.copy(q.quat).multiply(p.quat.clone().invert()); o.fov = q.fov - p.fov;
+      if (this.pivot) this.polar(q.pos, q.quat, this.arc);
       if (o.pos.length() > 35) { o.t = o.T; this.onCut?.(); }
     }
     if (o.t < o.T) {
       o.t += dt; const x = Math.min(1, o.t / o.T), k = 1 - x * x * x * (x * (x * 6 - 15) + 10);
-      q.pos.copy(p.pos).addScaledVector(o.pos, k); q.quat.identity().slerp(o.quat, k).multiply(p.quat); q.fov = p.fov + o.fov * k;
+      if (this.pivot) {
+        const n = { a: 0, r: 0, y: 0, q: new THREE.Quaternion() }, f = this.arc; this.polar(p.pos, p.quat, n); const a = n.a + wrap(f.a - n.a) * k, r = n.r + (f.r - n.r) * k;
+        q.pos.set(this.pivot.x + Math.sin(a) * r, n.y + (f.y - n.y) * k, this.pivot.z + Math.cos(a) * r); q.quat.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, a).multiply(n.q.slerp(f.q, k));
+      } else { q.pos.copy(p.pos).addScaledVector(o.pos, k); q.quat.identity().slerp(o.quat, k).multiply(p.quat); } q.fov = p.fov + o.fov * k;
     } else { q.pos.copy(p.pos); q.quat.copy(p.quat); q.fov = p.fov; }
     this.kickT += dt;
     if (this.kickT < 0.5) { const a = this.kickV * Math.exp(-this.kickT * 9) * Math.sin(this.kickT * 34); q.pos.y -= a * 0.05; }
@@ -162,6 +175,7 @@ export class CameraSystem implements ISystem {
   private follow(s: CameraSubject, dt: number): number {
     const p = this.pose, base = s.position(V()), v = s.velocity(this.vel), sp = v.length(), st = settings.value, m = this.mode;
     const a = this.lastV.clone().sub(v).multiplyScalar(dt > 0 ? -1 / dt : 0); this.lastV.copy(v); if (a.length() < 40) this.acc.lerp(a, 1 - Math.exp(-dt * 5));
+    if (this.auto && m === 'cockpit' && s.kind === 'vehicle') { this.tightT = this.behind(s) > 5.3 ? this.tightT + dt : 0; if (this.tightT > 0.8) { this.setMode('chase', 1.4); this.yaw = s.heading(); this.pitch = 0.13; return this.follow(s, 0); } }
     if (m === 'cockpit' || m === 'hood') {
       const q = new THREE.Quaternion(); const f = m === 'hood' ? s.hood : s.eye;
       if (f) f.call(s, p.pos, q); else { q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, s.heading()); p.pos.copy(base).add(V().set(0.36, m === 'hood' ? 1.05 : 1.2, m === 'hood' ? 0.9 : 0.1).applyQuaternion(q)); }

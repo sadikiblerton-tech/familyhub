@@ -144,7 +144,7 @@ def build(cfg):
     lv = {k: hair.lashes(B, v=B.v + v[1], up=cfg.get('lash', .0085), n=10 if npc else 14).v for k, v in lm.items()}
     hm = join(hst + [ls]); nv = len(hm.v) - len(ls.v)
     hc = [min(1, x * 1.0) for x in look.hair]
-    mt = G.material('hair', hair.strand_texture(512 if npc else 1024, color=hc, grey=look.grey), rough=.48, mask=.42 if not npc else .38, double=True)
+    mt = G.material('hair', hair.strand_texture(512 if npc else 1024, color=hc, grey=look.grey, contrast=cfg.get('strands', 1.)), rough=.48, mask=.42 if not npc else .38, double=True)
     st['hair'] = G.mesh('hair', hm, mt, {k: np.concatenate([hm.v[:nv], v]) for k, v in lv.items()})
     G.save(f'{RAW}/{name}.glb')
     json.dump(dict(id=name, height=float(B.headtop), leg=float(B.J[ID['thigh_l'], 1]), tris={k: v[0] for k, v in st.items()}), open(f'{RAW}/{name}.json', 'w'))

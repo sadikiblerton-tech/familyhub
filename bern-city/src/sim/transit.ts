@@ -4,6 +4,7 @@ import type { GameContext, Interaction, ISystem } from '../core/types';
 import { DOORS, TRAM_LEN, type TramCar } from './core';
 import type { Hub, PlayerLike } from './hub';
 import { Passengers } from './passengers';
+import { has } from '../core/packs';
 
 interface TramView { follow(at: (d: number) => THREE.Vector3, speed: number, dt: number): void; doors: number; object: THREE.Object3D; setDestination(l: string, t: string): void; lights: { head: 0 | 1; blinkL: boolean; blinkR: boolean } }
 interface VehSys extends ISystem { spawnTram(): Promise<TramView> }
@@ -21,10 +22,11 @@ export class TransitSystem implements ISystem {
   departures(stopId: string): { line: string; dest: string; min: number }[] { return this.hub.world.trams.departures(stopId); }
   async init(ctx: GameContext): Promise<void> {
     this.ctx = ctx; await this.hub.init(ctx); const V = ctx.systems.get('vehicles') as VehSys | undefined; if (V?.spawnTram) for (let i = 0; i < 3; i++) try { const v = await V.spawnTram(); v.object.visible = false; if (!i) this.measure(v); this.views.push({ v, car: null, at: null }); } catch (e) { console.warn('[sim] Tram', e); break; }
-    if (this.views.length) { this.crowd = new Passengers(ctx); await this.crowd.init(this.views[0].v.object); }
+    if (has('people')) await this.late();
     const stop = (t: TramCar | null) => !!t && t.state === 'dwell' && t.doors > .9 && t.dwell > 2.4;
     this.board = { id: 'tram_board', label: 'Ins Tram 8 einsteigen', position: new THREE.Vector3(0, -999, 0), radius: 2.4, priority: 1, enabled: () => !this.ride && !this.hub.vehicles?.driver && !!this.hub.player?.enabled && stop(this.cand), act: () => this.enter() }; this.leave = { id: 'tram_leave', label: 'Aussteigen', position: new THREE.Vector3(0, -999, 0), radius: 4, priority: 2, enabled: () => this.phase === 'ride' && stop(this.ride), act: () => this.exit() }; ctx.ui.addInteraction(this.board); ctx.ui.addInteraction(this.leave); for (const v of this.views) this.hide(v, 1 / 60);
   }
+  async late(): Promise<void> { if (!this.views.length || this.crowd) return; const c = new Passengers(this.ctx); await c.init(this.views[0].v.object); this.crowd = c; }
   /** Door positions come from the model, so that people walk to the real openings. */
   private measure(v: TramView): void { const z = new Map<string, number[]>(); v.object.updateMatrixWorld(true); const a = new THREE.Vector3(); v.object.traverse((o) => { const m = /^TDOOR_(\d)[FB]$/.exec(o.name); if (!m) return; v.object.worldToLocal(o.getWorldPosition(a)); const l = z.get(m[1]) ?? []; if (l.length < 2) l.push(a.z); z.set(m[1], l); }); const at = [...z.keys()].sort().map((k) => TRAM_LEN / 2 - z.get(k)!.reduce((x, y) => x + y, 0) / z.get(k)!.length); if (at.length >= 2 && at.every((d) => d > 1 && d < TRAM_LEN)) DOORS.at = at; }
   private hide(w: View, dt: number): void { w.car = null; w.v.object.visible = false; w.v.follow((d) => new THREE.Vector3(4200, -300, 4200 - d), 0, dt); }

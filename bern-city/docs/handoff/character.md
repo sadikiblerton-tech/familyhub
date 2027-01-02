@@ -47,7 +47,8 @@ Grenzen des Tests, bitte mitlesen:
 
 ## Was fehlt oder schwach ist
 - Haare aus der Naehe: einzelne Karten und kantige Ansaetze sichtbar (Stirn, Schlaefen, Fransen von w2 und w3). Haut ohne echte Lichtstreuung, Falten nur in der Textur. Auf Gespraechsabstand gut, in Grossaufnahme als Computerfigur erkennbar.
-- Gesichter wirken in Ruhe etwas starr und ernst. Keine Lippenbewegung zur Sprache, kein Mienenspiel von selbst.
+- `npc_w1` und `npc_w2` sind absichtlich noch auf dem alten Stand: der Neubau brachte bei w1 eine abstehende Strähne und sonst nichts Sichtbares. Lange Haare zeigen weiterhin Streifen.
+- Gesichter wirken in Ruhe noch etwas ernst, aber weniger streng als vorher (`REST_FACE` in `rig.ts`). Keine Lippenbewegung zur Sprache, kein Mienenspiel von selbst.
 - Dreiecke: Frauen mit langen Haaren 17 000 bis 18 500 statt 12 000, die uebrigen 13 000 bis 14 200. LOD 3 100 bis 3 700. Der Spieler braucht 7.4 MB (Ziel nicht vorgegeben, aber gross fuer Mobilfunk).
 - Jacken und Pullover haben alle denselben Grundschnitt. Keine Taschen, Muetzen, Brillen, Roecke, Kinder.
 - Stoff schwingt nicht nach, lange Haare bewegen sich nur mit Kopf und Oberkoerper. Keine Kleidersimulation zur Laufzeit.

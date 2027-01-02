@@ -5,7 +5,7 @@ Realistisches Browserspiel (iPhone und Desktop), 1:1-Nachbau des Tscharnerguts i
 
 ## Befehle
 - `npx vite` Entwicklungsserver (kein Hot Reload; nach neuen Dateien in `src/*/index.ts` oder Änderungen unter `tools/` neu starten, der Server hält sie im Speicher)
-- `npx tsc --noEmit`, `npx vite build`, danach bei Bedarf `python3 tools/pack_build.py` (Auslieferung in Paketen zu 15 MB nach `out/`)
+- `npx tsc --noEmit`, `npx vite build`, danach `npm run build` und `python pack.py` (Auslieferung in Paketen nach `out/`, für den Testlink)
 - `node tools/playtest.mjs [--serve URL] [--only weg,fahrt,wand,hang,eng,abbruch,tram,wetter,handy,speichern,hintergrund,touch]` Spieltest mit PASS/FAIL
 - `node tools/shot.mjs` Einzelbild; `tools/gameplay/try.sh <snippet.js> bild.png` Ausprobieren im ganzen Spiel
 - Assets: `tools/{geo,city,interior,vehicle,character}`; Python über `/home/user/venv-bern`

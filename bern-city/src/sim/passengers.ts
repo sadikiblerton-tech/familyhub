@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { GameContext } from '../core/types';
 import { hash } from './core';
 import { bakeSeated } from './drivers';
+import { LAYER } from '../render/csm';
 
 interface Seat { car: string; m: THREE.Matrix4 }
 const NAMES = ['CAR_A', 'CAR_B', 'CAR_C'], TINT = ['#ffffff', '#b9c4d0', '#7f8a99', '#d8c9b2', '#8d9a86', '#b98f83', '#5f6672', '#a59884'];
@@ -19,18 +20,23 @@ function findSeats(tram: THREE.Object3D): Seat[] {
   }); return out;
 }
 export class Passengers {
-  private seats: Seat[] = []; private sets: THREE.InstancedMesh[][] = []; private cap = 0; private n: number[] = [];
+  private seats: Seat[] = []; private sets: THREE.InstancedMesh[][] = []; private cap = 0; private n: number[] = []; /** Of these with fine hair, near the camera. */ private fine: number[] = []; private f = new THREE.Vector3();
   constructor(private ctx: GameContext) {}
   async init(tram: THREE.Object3D): Promise<void> {
     const q = this.ctx.quality.key; this.cap = q === 'performance' ? 14 : q === 'balanced' ? 24 : 40; this.seats = findSeats(tram); const a = tram.getObjectByName('A_DRIVER'); if (a) { const car = a.parent!; this.seats.unshift({ car: 'CAR_A', m: car.matrixWorld.clone().invert().multiply(a.matrixWorld) }); this.seats[0].m.elements[13] += .09; }
-    for (const f of await bakeSeated(this.ctx, 'sit_idle', 6, true)) { const split = (cloth: boolean) => { const g = new THREE.BufferGeometry(); for (const [k, v] of Object.entries(f.geo.attributes)) g.setAttribute(k, v); g.setIndex(f.geo.index); for (const r of f.geo.groups) if ((f.mats[r.materialIndex!].name === 'cloth') === cloth) g.addGroup(r.start, r.count, r.materialIndex); const i = new THREE.InstancedMesh(g, f.mats, this.cap); i.count = 0; i.frustumCulled = false; i.name = 'passengers'; i.setColorAt(0, C.set(1, 1, 1)); this.ctx.scene.add(i); return i; }; this.sets.push([split(true), split(false)]); }
+    for (const f of await bakeSeated(this.ctx, 'sit_idle', 6, true)) {
+      const part = (want: (name: string, mat: string) => boolean) => { const g = new THREE.BufferGeometry(); for (const [k, v] of Object.entries(f.geo.attributes)) g.setAttribute(k, v); g.setIndex(f.geo.index); for (const r of f.geo.groups) if (want(f.parts[r.materialIndex!], f.mats[r.materialIndex!].name)) g.addGroup(r.start, r.count, r.materialIndex); const i = new THREE.InstancedMesh(g, f.mats, this.cap); i.count = 0; i.frustumCulled = false; i.name = 'passengers'; i.layers.set(LAYER.MOVING); i.setColorAt(0, C.set(1, 1, 1)); this.ctx.scene.add(i); return i; };
+      const hair = (n: string) => n.startsWith('hair'); this.sets.push([part((_, m) => m === 'cloth'), part((n, m) => m !== 'cloth' && !hair(n)), part((n) => n === 'hair'), part((n) => hair(n) && n !== 'hair')]);
+    }
   }
-  begin(): void { this.n = this.sets.map(() => 0); }
+  begin(): void { this.n = this.sets.map(() => 0); this.fine = this.sets.map(() => 0); this.ctx.camera.getWorldDirection(this.f); }
   /** Seats the passengers of one tram; who sits where depends only on tram and seat. */
   add(tram: THREE.Object3D, id: number, load: number, dist: number, eye: THREE.Vector3 | null = null): void {
-    if (!this.sets.length || dist > 70) return; const cars = new Map<string, THREE.Matrix4>(); for (const k of NAMES) { const o = tram.getObjectByName(k); if (!o) return; o.updateWorldMatrix(true, false); cars.set(k, o.matrixWorld); } const share = Math.min(.8, load / 75), k = this.sets.length;
-    for (let i = 0; i < this.seats.length; i++) { if (i && hash(id * 7 + 3, i) > share) continue; const w = Math.floor(hash(id + 11, i * 3) * k) % k, j = this.n[w]; if (j >= this.cap || (j + 1) * k > this.cap * k) continue; const s = this.seats[i]; M.multiplyMatrices(cars.get(s.car)!, s.m); if (eye && Math.hypot(M.elements[12] - eye.x, M.elements[14] - eye.z) < .8) continue; const [a, b] = this.sets[w]; a.setMatrixAt(j, M); b.setMatrixAt(j, M); a.setColorAt(j, C.set(i ? TINT[Math.floor(hash(id, i * 5) * TINT.length)] : '#4a5160')); b.setColorAt(j, C.set(1, 1, 1)); this.n[w]++; }
+    if (!this.sets.length || dist > (this.ctx.quality.lite ? 32 : 70) || !tram.visible) return; const cars = new Map<string, THREE.Matrix4>(); for (const k of NAMES) { const o = tram.getObjectByName(k); if (!o) return; o.updateWorldMatrix(true, false); cars.set(k, o.matrixWorld); } const share = Math.min(.8, load / 75), k = this.sets.length;
+    for (let i = 0; i < this.seats.length; i++) { if (i && hash(id * 7 + 3, i) > share) continue; const w = Math.floor(hash(id + 11, i * 3) * k) % k, j = this.n[w]; if (j >= this.cap || (j + 1) * k > this.cap * k) continue; const s = this.seats[i]; M.multiplyMatrices(cars.get(s.car)!, s.m); if (eye && Math.hypot(M.elements[12] - eye.x, M.elements[14] - eye.z) < .8) continue; // nobody sees who sits behind the camera; only people close by need every strand of hair
+      const c = this.ctx.camera.position, dx = M.elements[12] - c.x, dy = M.elements[13] - c.y, dz = M.elements[14] - c.z, d = Math.hypot(dx, dy, dz); if (d > 2 && dx * this.f.x + dy * this.f.y + dz * this.f.z < d * .3) continue;
+      const [a, b, hi, lo] = this.sets[w], near = d < (this.ctx.quality.lite ? 4.5 : 12), h = near ? hi : lo, q = near ? this.fine[w] : j - this.fine[w]; for (const x of [a, b]) x.setMatrixAt(j, M); h.setMatrixAt(q, M); a.setColorAt(j, C.set(i ? TINT[Math.floor(hash(id, i * 5) * TINT.length)] : '#4a5160')); b.setColorAt(j, C.set(1, 1, 1)); h.setColorAt(q, C.set(1, 1, 1)); this.n[w]++; if (near) this.fine[w]++; }
   }
-  end(): void { this.sets.forEach((s, w) => { for (const i of s) { i.count = this.n[w]; i.visible = i.count > 0; i.instanceMatrix.needsUpdate = true; if (i.instanceColor) i.instanceColor.needsUpdate = true; } }); }
+  end(): void { this.sets.forEach((s, w) => s.forEach((i, k) => { i.count = k < 2 ? this.n[w] : k === 2 ? this.fine[w] : this.n[w] - this.fine[w]; i.visible = i.count > 0; i.instanceMatrix.needsUpdate = true; if (i.instanceColor) i.instanceColor.needsUpdate = true; })); }
   dispose(): void { for (const s of this.sets) for (const i of s) { i.removeFromParent(); i.dispose(); } }
 }

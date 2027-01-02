@@ -1,12 +1,15 @@
 // One car: physics, LOD visuals, lamps, doors, dashboard and sound. Implements IVehicle.
-import { pillarTrim } from './trim';
 import * as THREE from 'three';
+import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { GROUP, type GameContext, type IVehicle } from '../core/types';
 import { CarPhysics, type GroundQuery } from './physics';
 import { SPECS, type CarKind, type CarSpec } from './specs';
 import { beamTexture, carUniforms, CH, detailMaterial, glassMaterial, paintMaterial, sharedFrom, type CarUniforms } from './materials';
 import { DashScreens, DestSign } from './screens';
+import { LAYER, markMoving } from '../render/csm';
+import { hiddenAt } from '../core/perf';
+import { MergedLod, shadowProxy } from './merge';
 
 export type DoorName = 'DOOR_FL' | 'DOOR_FR' | 'DOOR_RL' | 'DOOR_RR' | 'TRUNK';
 /** Opening angle (rad) about the hinge axis; sign already considers the side. */
@@ -18,13 +21,20 @@ const STEER_RATIO = 14.5;
 let nextId = 1;
 interface Interp { interpolated?(b: RAPIER.RigidBody, p: THREE.Vector3, q?: THREE.Quaternion): void; resetInterpolation?(b: RAPIER.RigidBody): void }
 
+/** Tyre and seat fabric are the same picture in every car file except the player's; one copy in graphics memory is enough. */
+const SHARED = new Map<string, THREE.Texture>(), COMMON = new Set(['fabric_n', 'tire_c', 'tire_n']);
+function share(g: THREE.Group, file: string) {
+  g.traverse((o) => { const m = (o as THREE.Mesh).material as unknown as Record<string, unknown> | undefined; if (!m) return; for (const k of ['map', 'normalMap']) { const t = m[k] as THREE.Texture | null; if (!t || !COMMON.has(t.name)) continue; const im = t.image as { width: number; height: number }, id = `${file === 'kombi' ? file : ''}${t.name}:${im.width}x${im.height}:${t.repeat.x}:${t.channel}`, s = SHARED.get(id); if (!s) SHARED.set(id, t); else if (s !== t) { m[k] = s; t.dispose(); } } });
+}
 /** Loads the three detail levels of a model once. */
-export async function loadModel(ctx: GameContext, file: string): Promise<THREE.Group[]> { return (await Promise.all(['', '_lod1', '_lod2'].map(s => ctx.assets.gltf(`${BASE}${file}${s}.glb`)))).map(g => g.scene); }
+export async function loadModel(ctx: GameContext, file: string): Promise<THREE.Group[]> { return (await Promise.all(['', '_lod1', '_lod2'].map(s => ctx.assets.gltf(`${BASE}${file}${s}.glb`)))).map((g, i) => { share(g.scene, file); if (i < 2 && !/bus|tram/.test(file) && (file === 'van' || i)) crease(g.scene); return g.scene; }); }
+/** The packer evens out the normals, but on the thinned out panels (the van from close by, all cars from the middle distance) single triangles still catch the light as bright wedges; flat panels get their own normals back. */
+function crease(g: THREE.Group) { g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.material as THREE.Material).name === 'paint') { const q = mergeVertices(toCreasedNormals(m.geometry, 0.42)); q.computeBoundingSphere(); m.geometry = q; } }); }
 /** Clones a GLB scene and replaces its materials by the runtime materials of this car. */
 export function dress(ctx: GameContext, src: THREE.Group, u: CarUniforms, mats: Map<string, THREE.Material>, color: THREE.ColorRepresentation, lod: number, metallic?: number): THREE.Group {
-  const g = src.clone(true); const get = (k: string, f: () => THREE.Material) => { let m = mats.get(k); if (!m) { m = f(); mats.set(k, m); } return m; };
+  const g = src.clone(true); const get = (k: string, f: () => THREE.Material) => { let m = mats.get(k); if (!m) { m = f(); m.name = k; mats.set(k, m); } return m; };
   g.traverse(o => {
-    const m = o as THREE.Mesh; if (!m.isMesh) return; const s = m.material as THREE.MeshStandardMaterial, n = s.name; m.castShadow = lod < 2 || n === 'paint'; if (ctx.quality.key === 'performance' && n !== 'paint') { m.geometry.boundingSphere ?? m.geometry.computeBoundingSphere(); const r = m.geometry.boundingSphere!.radius; if (r < .28 || lod > 0 || /^(detail|interior_fabric)$/.test(n) && /^(BODY|DOOR|TRUNK|HOOD)/.test(m.name || m.parent?.name || '')) m.castShadow = false; /* the painted shell alone throws the same outline */ } m.receiveShadow = lod === 0;
+    const m = o as THREE.Mesh; if (!m.isMesh) return; const s = m.material as THREE.MeshStandardMaterial, n = s.name; m.castShadow = lod < 2 || n === 'paint'; m.receiveShadow = lod === 0;
     switch (n) {
       case 'paint': m.material = get('paint', () => { const p = paintMaterial(color, u, { metallic, hq: !ctx.quality.mobile || ctx.quality.key === 'high' }); ctx.env.registerWet(p); return p; }); break;
       case 'jamb': m.castShadow = false; m.material = get('jamb', () => { const p = new THREE.MeshStandardMaterial({ name: 'jamb', color, roughness: .55, metalness: 0 }); p.userData.base = p.color.clone(); return p; }); break;
@@ -57,19 +67,28 @@ export class Vehicle implements IVehicle {
   private kin = false; private kPos = new THREE.Vector3(); private kH = 0; private kSpeed = 0; private kAcc = 0; private kRoll = 0; private kPitch = 0; private kAngle = 0; private kSteer = 0; private blinkT = 0; private blinkOn = false; private wipeT = 0; private loops = new Map<string, { set(g: number, r?: number, p?: THREE.Vector3): void; stop(): void }>(); private wasOn = false; private skid = 0; private flash = 0; private steerVis = 0; private base = new Map<THREE.Object3D, { p: THREE.Vector3; q: THREE.Quaternion }>();
   /** Passenger doors of the bus, 0 closed .. 1 open (sliding plug doors on the right side). */
   busDoors = 0;
-  private heave = 0; private pedal = [0, 0];
+  /** In use by the player: drawn and animated whatever the camera can see. */ keep = false;
+  private heave = 0; private pedal = [0, 0]; private lite: boolean; private merged: MergedLod[] = []; private cockpit: THREE.Mesh[] = []; private hubs: THREE.Mesh[] = []; private near = true; private close = true; private screensOf: THREE.MeshStandardMaterial[] = [];
 
   constructor(private ctx: GameContext, kind: CarKind, models: THREE.Group[], opts: { player?: boolean; color?: string; metallic?: number } = {}) {
     const s = this.car = SPECS[kind]; this.id = `${kind}-${nextId++}`; this.player = !!opts.player; this.spec = { name: s.name, kind, length: s.length, width: s.width, height: s.height, mass: s.mass }; this.object.name = this.id;
     const ph = ctx.physics, from = new THREE.Vector3(), dir = new THREE.Vector3(), mask = GROUP.STATIC; const ground: GroundQuery = (x, y, z, dx, dy, dz, max, self) => { const h = ph.raycast(from.set(x, y, z), dir.set(dx, dy, dz), max, mask, self); return h && { distance: h.distance, nx: h.normal.x, ny: h.normal.y, nz: h.normal.z, surface: h.surface }; };
     this.phys = new CarPhysics(ph.R, ph.world, s, ground, (GROUP.VEHICLE << 16) | (GROUP.STATIC | GROUP.PLAYER | GROUP.VEHICLE | GROUP.NPC | GROUP.DOOR)); this.body = this.phys.body; this.phys.collider.setActiveEvents?.(0); ph.setSurface(this.phys.collider, 'metal'); this.controls = this.phys.controls;
     models.forEach((m, i) => { const g = dress(ctx, m, this.u, this.mats, opts.color ?? '#2f6a92', i, opts.metallic); g.visible = false; this.object.add(g); this.lods.push(g); const map = new Map<string, THREE.Object3D>(); g.traverse(o => { if (o.name && !map.has(o.name)) map.set(o.name, o); }); this.nodes.push(map); map.forEach(o => this.base.set(o, { p: o.position.clone(), q: o.quaternion.clone() })); });
-    if (kind === 'kombi' && this.player) this.nodes[0].get('BODY')?.add(pillarTrim());
     if (this.player) { this.screens = new DashScreens(); for (const [n, t] of [['SCREEN_CLUSTER', this.screens.cluster], ['SCREEN_CENTER', this.screens.center]] as const) this.nodes[0].get(n)?.traverse(o => { const m = o as THREE.Mesh; if (m.isMesh) m.material = new THREE.MeshStandardMaterial({ name: 'screen', color: '#020304', roughness: .16, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 1 }); }); }
     else { const b = this.beam = new THREE.Mesh(new THREE.PlaneGeometry(9, 22).rotateX(-Math.PI / 2).rotateY(Math.PI), new THREE.MeshBasicMaterial({ map: beamTexture(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, fog: false })); b.position.set(0, .05, s.zf + .9 + 11); b.visible = false; b.renderOrder = 1; this.object.add(b); }
     if (kind === 'bus') { this.sign = new DestSign('12', 'Zentrum Paul Klee'); this.lods.forEach(g => this.sign!.apply(g)); const g = this.mats.get('glass') as THREE.MeshPhysicalMaterial | undefined; if (g) g.opacity = .5; }
+    this.lite = ctx.quality.lite; markMoving(this.object);
+    if (this.lite) {
+      for (const g of this.lods) g.traverse(o => { if ((o as THREE.Mesh).isMesh) o.castShadow = false; });
+      this.lods.forEach((g, i) => { g.visible = true; this.merged.push(new MergedLod(g, this.nodes[i].get('BODY') ?? g, `${kind}${i}${this.player ? 'p' : ''}`, i > 0)); g.visible = false; }); this.object.add(shadowProxy(this.lods[2], kind));
+      const pick = (re: RegExp, l: THREE.Mesh[]) => this.nodes[0].forEach((n, k) => { if (re.test(k)) n.traverse(o => { if ((o as THREE.Mesh).isMesh) l.push(o as THREE.Mesh); }); }); pick(/^(PEDAL_|SCREEN_)/, this.cockpit); pick(/^HUB_/, this.hubs);
+    }
+    for (const n of ['SCREEN_CLUSTER', 'SCREEN_CENTER']) this.nodes[0].get(n)?.traverse(q => { const m = (q as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.emissiveMap) this.screensOf.push(m); });
     this.setLod(0);
   }
+  /** Small parts that only show from close by. */
+  private detail(list: THREE.Mesh[], on: boolean): void { for (const m of list) m.layers.mask = on ? 1 << LAYER.MOVING : 0; }
   /** Node of the full-detail model (anchors, doors, wheels). Throws for unknown names. */
   node(name: string): THREE.Object3D { const n = this.nodes[0].get(name); if (!n) throw new Error(`${this.id}: Knoten ${name} fehlt`); return n; }
   has(name: string): boolean { return this.nodes[0].has(name); }
@@ -83,7 +102,7 @@ export class Vehicle implements IVehicle {
     const p = this.has(name) ? this.node(name).getWorldPosition(v1) : undefined; if (old === 0) this.ctx.audio.play('car_door_open', p?.clone(), .8); if (o === 0) this.ctx.audio.play('car_door_close', p?.clone(), name === 'TRUNK' ? 1 : .9, name === 'TRUNK' ? .8 : 1);
   }
   doorOpen(name: DoorName): number { return this.doors[name] ?? 0; }
-  anyDoor(): boolean { return Object.values(this.doors).some(v => v > .01); }
+  anyDoor(): boolean { for (const k in this.doors) if (this.doors[k as DoorName]! > .01) return true; return false; }
   /** Central locking with indicator flash, mirror folding and sound. */
   setLocked(on: boolean): void { if (on === this.locked) return; this.locked = on; this.flash = on ? .45 : 1.1; this.ctx.audio.play(on ? 'lock' : 'unlock', this.object.position.clone(), .8); }
   place(x: number, y: number, z: number, heading: number): void {
@@ -111,7 +130,12 @@ export class Vehicle implements IVehicle {
   update(dt: number, t: number): void {
     const ctx = this.ctx, o = this.object, ph = ctx.physics as unknown as Interp, env = ctx.env, s = this.car;
     if (ph.interpolated) ph.interpolated(this.body, o.position, o.quaternion); else { const p = this.body.translation(), r = this.body.rotation(); o.position.set(p.x, p.y, p.z); o.quaternion.set(r.x, r.y, r.z, r.w); }
-    const d = ctx.camera.position.distanceTo(o.position), k = (this.player ? 1.7 : 1) * (ctx.quality.mobile ? .75 : 1) * Math.max(1, s.length / 7); this.setLod(d < 17 * k || (this.anyDoor() || this.busDoors > 0) && d < 60 ? 0 : d < 48 * k ? 1 : 2); o.visible = d < ctx.quality.drawDistance;
+    const d = ctx.camera.position.distanceTo(o.position), k = (this.player ? 1.7 : 1) * (ctx.quality.mobile ? .75 : 1) * Math.max(1, s.length / 7), wide = this.anyDoor() || this.busDoors > 0;
+    if (this.lite) {
+      const grow = Math.max(1, s.length / 5), h = this.shown === 0 ? 1 : 0, lod = d < 9 * grow + h || wide && d < (this.player ? 60 : 16) ? 0 : d < 24 * grow + (this.shown === 1 ? 2 : 0) ? 1 : 2; this.setLod(lod); this.merged[lod].show(!wide && (lod === 0 || d > 13 * grow));
+      if ((d < 4) !== this.near) { this.near = d < 4; this.detail(this.cockpit, this.near); } if ((d < 6.5) !== this.close) { this.close = d < 6.5; this.detail(this.hubs, this.close); }
+    } else this.setLod(d < 17 * k || wide && d < 60 ? 0 : d < 48 * k ? 1 : 2);
+    o.visible = this.keep || d < ctx.quality.drawDistance && !hiddenAt(o.position.x, o.position.y, o.position.z);
     if (!o.visible) { this.sound(0, d, t); return; }
     const N = this.nodes[this.shown], lod0 = this.shown === 0; const body = N.get('BODY');
     // kinematic cars lean and dive visually, dynamic cars do so through physics
@@ -132,7 +156,7 @@ export class Vehicle implements IVehicle {
       this.pedal[0] += (c.throttle - this.pedal[0]) * Math.min(1, dt * 16); this.pedal[1] += (c.brake - this.pedal[1]) * Math.min(1, dt * 16); const g = N.get('PEDAL_GAS'), b = N.get('PEDAL_BRAKE'); if (g) g.rotation.x = this.pedal[0] * .26; if (b) b.rotation.x = -this.pedal[1] * .18;
       const stage = this.wipers || (this.player && this.engineOn && (env.weather === 'rain' || env.weather === 'storm') ? env.weather === 'storm' ? 2 : 1 : 0); this.wipeT = stage || this.wipeT % (Math.PI * 2) > .15 ? this.wipeT + dt * (stage === 2 ? 6.6 : 4.2) : 0; const sweep = (1 - Math.cos(this.wipeT)) / 2; for (const [n, a] of [['WIPER_L', 1.42], ['WIPER_R', 1.55]] as const) { const w = N.get(n); if (w) w.quaternion.setFromAxisAngle(v2.set(0, .84, .5426), -a * sweep); }
       const fold = this.locked && this.player ? 1 : 0; for (const [n, sg] of [['MIRROR_L', 1], ['MIRROR_R', -1]] as const) { const m = N.get(n); if (m) m.rotation.y += (sg * fold * 1.05 - m.rotation.y) * Math.min(1, dt * 3.2); }
-      if (this.screens && d < 7) { const p = this.phys; this.screens.update({ kmh: p.kmh, rpm: p.rpm, gear: p.gear, power: p.regen > 0 ? -p.regen * .5 : p.engineLoad * Math.min(1, .25 + p.kmh / 90), battery: p.battery, ev: p.evMode, on: this.engineOn, blinkL: on && this.lights.blinkL, blinkR: on && this.lights.blinkR, head: this.lights.head, handbrake: c.handbrake, belt: this.belt, door: this.anyDoor(), hour: env.hour, temp: 14, odo: this.odo, range: 612 - (this.odo % 300), esc: p.escActive || p.tcsActive, abs: p.absActive, cruise: this.cruise, reverse: p.gear < 0, x: o.position.x, z: o.position.z, heading: this.heading, steer: p.steerAngle, limit: this.limit }, t); const e = 5 - env.night * 4.45; for (const n of ['SCREEN_CLUSTER', 'SCREEN_CENTER']) this.nodes[0].get(n)?.traverse(q => { const m = (q as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m?.emissiveMap) m.emissiveIntensity = e; }); }
+      if (this.screens && d < (this.lite ? 3.5 : 7)) { const p = this.phys; this.screens.update({ kmh: p.kmh, rpm: p.rpm, gear: p.gear, power: p.regen > 0 ? -p.regen * .5 : p.engineLoad * Math.min(1, .25 + p.kmh / 90), battery: p.battery, ev: p.evMode, on: this.engineOn, blinkL: on && this.lights.blinkL, blinkR: on && this.lights.blinkR, head: this.lights.head, handbrake: c.handbrake, belt: this.belt, door: this.anyDoor(), hour: env.hour, temp: 14, odo: this.odo, range: 612 - (this.odo % 300), esc: p.escActive || p.tcsActive, abs: p.absActive, cruise: this.cruise, reverse: p.gear < 0, x: o.position.x, z: o.position.z, heading: this.heading, steer: p.steerAngle, limit: this.limit }, t, this.lite ? 8 : 15); const e = 5 - env.night * 4.45; for (const m of this.screensOf) m.emissiveIntensity = e; }
     }
     this.sound(dt, d, t);
   }

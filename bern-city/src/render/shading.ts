@@ -107,6 +107,29 @@ const CASCADES = /* glsl */`
 	#endif
 `;
 
+// Phones: map 0 holds everything that stands still and is drawn rarely, map 1 the moving things near the camera.
+const CACHED = /* glsl */`
+	#if NUM_DIR_LIGHT_SHADOWS > 0 && defined( SHADOWMAP_TYPE_PCF )
+	// 3x3 tent filter with 4 bilinear comparisons.
+	float bernPcf( sampler2DShadow m, vec2 size, vec3 c ) {
+		vec2 uv = c.xy * size, b = floor( uv + 0.5 ), st = uv + 0.5 - b; b -= 0.5;
+		vec2 uw = vec2( 3.0 - 2.0 * st.x, 1.0 + 2.0 * st.x ), vw = vec2( 3.0 - 2.0 * st.y, 1.0 + 2.0 * st.y ), i = 1.0 / size;
+		vec2 u = vec2( ( 2.0 - st.x ) / uw.x - 1.0, st.x / uw.y + 1.0 ), v = vec2( ( 2.0 - st.y ) / vw.x - 1.0, st.y / vw.y + 1.0 );
+		return ( uw.x * vw.x * texture( m, vec3( ( b + vec2( u.x, v.x ) ) * i, c.z ) ) + uw.y * vw.x * texture( m, vec3( ( b + vec2( u.y, v.x ) ) * i, c.z ) )
+			+ uw.x * vw.y * texture( m, vec3( ( b + vec2( u.x, v.y ) ) * i, c.z ) ) + uw.y * vw.y * texture( m, vec3( ( b + vec2( u.y, v.y ) ) * i, c.z ) ) ) / 16.0;
+	}
+	float bernEdge( vec3 c ) { vec2 e = abs( c.xy * 2.0 - 1.0 ); return c.z > 1.0 || c.z < 0.0 ? 1.0 : max( e.x, e.y ); }
+	float bernSunShadow() {
+		float s = 1.0, f = 1.0 - smoothstep( 0.86, 0.985, bernEdge( vDirectionalShadowCoord[ 0 ].xyz ) );
+		if ( f > 0.0 ) s = mix( 1.0, bernPcf( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, vDirectionalShadowCoord[ 0 ].xyz + vec3( 0.0, 0.0, directionalLightShadows[ 0 ].shadowBias ) ), f );
+		#if NUM_DIR_LIGHT_SHADOWS > 1
+			if ( s > 0.0 ) { f = 1.0 - smoothstep( 0.86, 0.985, bernEdge( vDirectionalShadowCoord[ 1 ].xyz ) ); if ( f > 0.0 ) s *= mix( 1.0, bernPcf( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, vDirectionalShadowCoord[ 1 ].xyz + vec3( 0.0, 0.0, directionalLightShadows[ 1 ].shadowBias ) ), f ); }
+		#endif
+		return s;
+	}
+	#endif
+`;
+
 const WET = /* glsl */`
 float bernReflect = 0.0;
 #if defined( BERN_WET ) && defined( STANDARD )
@@ -162,7 +185,7 @@ float bernReflect = 0.0;
 `;
 
 let installed = false;
-export function installShading(noise: THREE.Texture, height: THREE.Texture) {
+export function installShading(noise: THREE.Texture, height: THREE.Texture, cached = false) {
   shared.uBernNoise.value = sharedTexture(noise);
   shared.uBernHeight.value = sharedTexture(height);
   if (installed) return;
@@ -186,7 +209,7 @@ export function installShading(noise: THREE.Texture, height: THREE.Texture) {
   C.lights_physical_fragment = WET + C.lights_physical_fragment;
   C.opaque_fragment += '\n#if defined( BERN_WET ) && defined( STANDARD ) && defined( OPAQUE )\n\tgl_FragColor.a = 1.0 - clamp( bernReflect, 0.0, 0.95 );\n#endif\n';
   // Shadowed directional lights are the cascades of one sun: shade once, with the blended cascade shadow.
-  edit('shadowmap_pars_fragment', '#if NUM_SUN_LIGHT_SHADOWS > 0\n\t\tfloat getSunShadow', CASCADES + '\n\t#if NUM_SUN_LIGHT_SHADOWS > 0\n\t\tfloat getSunShadow');
+  edit('shadowmap_pars_fragment', '#if NUM_SUN_LIGHT_SHADOWS > 0\n\t\tfloat getSunShadow', (cached ? CACHED : CASCADES) + '\n\t#if NUM_SUN_LIGHT_SHADOWS > 0\n\t\tfloat getSunShadow');
   const L = C.lights_fragment_begin, a = L.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )'), b = L.indexOf('#if ( NUM_RECT_AREA_LIGHTS > 0 )');
   if (a < 0 || b < 0) throw new Error('three.js shader chunk changed: lights_fragment_begin');
   C.lights_fragment_begin = L.slice(0, a) + /* glsl */`

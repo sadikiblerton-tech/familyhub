@@ -27,9 +27,9 @@ export class LodInstances {
         c.copy(bs.center).applyMatrix4(m); this.bounds.set([c.x, c.y, c.z, bs.radius * Math.max(data[o + 4], data[o + 5])], i * 4);
       }
       // Small things change earlier and vanish earlier.
-      const r = bs.radius, big = r > 1.6, prop = !/@|^(log|gal|pan|cel|shop|balc|roof|entry|clut)/.test(name);
-      const def: SetDef = { name, off, count, levels: [], near: this.L.x, mid: this.L.y, far: name.startsWith('clut') ? this.L.x * 1.6 : big ? 1e9 : Math.max(60, r * 220), shadow: r > 0.25 && !name.startsWith('clut') };
-      if (name === 'sleeper') { def.shadow = false; def.far = this.cheapShadow ? 50 : 130; } // thousands, flush with the ballast
+      const r = bs.radius, big = r > 1.6, prop = !/@|^(log|win|tbal|gal|hall|cloth|pan|cel|shop|balc|entry|clut)/.test(name);
+      const def: SetDef = { name, off, count, levels: [], near: this.L.x, mid: this.L.y, far: name.startsWith('clut') ? this.L.x * 4 : big ? 1e9 : Math.max(60, r * 220), shadow: r > 0.3 && !/^(clut|sign|street|bells|number|manhole|gully|sleeper|stop)/.test(name) };
+      if (name === 'sleeper') def.far = 130; // thousands, flush with the ballast
       if (prop && geos.length === 1) { def.near = 1e9; def.mid = 1e9; }
       const cs = this.cheapShadow && def.shadow && geos.length > 1; (cs ? [...geos, geos[Math.min(2, geos.length - 1)]] : geos).forEach((g, i) => { const extra = i === geos.length;
         const geo = g.clone(); geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6); const cap = count; const lv: Level = { inst: new Float32Array(cap * 4), acc: new Float32Array(cap * 3), tone: new Float32Array(cap * 3), main: 0, all: 0, tris: (g.index?.count ?? 0) / 3, radius: bs.radius, mesh: null as never };

@@ -55,3 +55,19 @@ Zahlen: Qualität `performance`, bedeckt, 960x540, nur `world`, nach dem letzten
 - Ferne Häuser, Farben, Beschriftungen, Storen und Möblierung sind erfunden. Fassaden folgen Höhen und Umrissen der Daten, die Einteilung ist typisch, nicht Fenster für Fenster abgenommen.
 - Spiegelungen in Scheiben sind nur Himmel und Umgebungslicht, keine echten Nachbarhäuser.
 - Erster Bau braucht `raw/` (LiDAR, DHM25, Luftbild). Zusatzpaket in der Python-Umgebung: matplotlib (nur für Kontrollbilder). `build.sh` lief nie am Stück durch, nur Schritt für Schritt.
+
+## Nachtrag Ortsdetails
+- Fassadenteile heissen neu `log`, `logr`, `logx`, `win`, `tbal`, `gal_a`, `gal_b`, `hall_a`, `hall_b`, `cloth`, `clut_0..3` (`modules.py`, Farben am Dateianfang, gemessen in `docs/REFERENZ_ORT.md`). Einzelstücke stehen in `tools/city/landmarks.py` und landen im Netz `extra` ihrer Kachel, samt Wänden für die Kollision.
+- Ferner Boden (`groundlow_*`) kommt aus `ground.py` (`build_low`), der nahe wird in `pack.mjs` auf 9 mm genau ausgedünnt.
+- Reihenfolge: `signs.py`, `buildings.py`, `ground.py` (rund 2.5 min; `reuse` nur, wenn sich die Flächen nicht geändert haben), `props.py`, `export.py`, `pack.mjs`, `clear_lanes.mjs` (immer nach dem Packen). `ground.py` schreibt `grime.jpg` nur mit dem Argument `grime`.
+
+## Nachtrag Licht, Laub, Läden (2.1.2027)
+- **Fassaden im Schatten**: `uBounce` (`src/world/index.ts` `update`) ist das Licht, das besonnter Boden und Häuser gegenüber auf Wände zurückwerfen; im Stadtmaterial (`FRAG_REFL`) kommt es zum Himmelslicht dazu, dessen Blau für Wände gedämpft ist. Nur Wände und Bauteile, nicht der Boden. Die Anteile sind nach Augenschein gegen die Fotos gewählt, nicht gemessen.
+- **Laternen**: `World.pools()` rechnet beim Start aus allen Laternen eine Karte (550 x 500 Punkte, 2 m, zwei Kanäle: Helligkeit und Höhe des Bodens). Boden und Wände lesen sie nachts (`lampLight`). Hausecken halten dieses Licht nicht auf. Die drei echten Lichter bleiben für Figuren, Autos und Bäume.
+- **Fenster ohne Licht**: `uLife.x` geht nachts auf null, Vorhänge in dunklen Zimmern sind dunkel.
+- **Laub**: kleinere Karten und mehr davon (`k`, `s` in `trees.py`), lockerere Zweige mit eigener Helligkeit je Blatt (`puff` in `foliage.py`), Fichten mit schmalen, hängenden Ästen. Dafür beginnen die mittlere Stufe (15 statt 17 m) und das Fernbild (46 statt 50 m) früher.
+- **Läden**: `shop_fronts` in `buildings.py` (Linie, Felder, Lage des offenen Durchgangs) setzt die Bausteine `front_0..3` aus `modules.py`; Vordach, Schriftkästen und Glasgiebel stehen in `landmarks.py`. Masse nach Foto geschätzt.
+- **Wasserspiel**: Rundholz als Abschrankung und Schwertlilien im Beet (`landmarks.py`); `trees.py` lässt dieses Beet frei.
+- **Sträucher**: 117 zusätzliche auf Rasen nahe den Häusern, mit eigenem Zufall, die übrigen Pflanzen bleiben an ihrem Ort. Lage erfunden.
+- **Texturen**: `pack_layers.mjs` verdichtet je Ebene verschieden stark und legt Reliefs von Dach, Blech, Lack und Stoff mit halber Auflösung ab (12.4 auf 10.4 MB). Asphalt, Putz und Rasen bleiben mild, dort fallen Farbflecken auf.
+- Reihenfolge: `trees.py place` **vor** `clear_lanes.mjs` (sonst stehen wieder Bäume in Fahrspuren), `pack_veg.mjs glb` ganz zum Schluss (`pack.mjs` schreibt `veg.glb` in anderer Dreiecksfolge).

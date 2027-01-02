@@ -24,6 +24,8 @@ export interface GameContext {
 
 export interface ISystem {
   readonly id: string;
+  /** Second part of the set-up, run while the game is already played; waits for its own files. */
+  late?(): Promise<void>;
   init(ctx: GameContext, progress?: (f: number, label: string) => void): Promise<void>;
   /** Fixed 60 Hz step, before physics. */
   fixedUpdate?(dt: number): void;
@@ -38,6 +40,7 @@ export interface ISystem {
 
 export interface Quality {
   key: 'performance' | 'balanced' | 'high' | 'ultra';
+  /** Phones: cached shadow, merged cars, fewer passes. */ lite: boolean;
   mobile: boolean; pixelRatio: number; shadowMap: number; shadowDistance: number; ao: boolean; post: boolean;
   drawDistance: number; npcs: number; cars: number; grass: number; anisotropy: number;
 }
@@ -55,6 +58,8 @@ export type Surface = 'asphalt' | 'sidewalk' | 'cobble' | 'grass' | 'gravel' | '
 export interface RayHit { point: THREE.Vector3; normal: THREE.Vector3; distance: number; collider: RAPIER.Collider; surface: Surface }
 
 export interface IPhysics {
+  /** Static mesh in world space, built in small pieces between pictures; for everything that is loaded while playing. */
+  meshLater(verts: Float32Array, idx: Uint32Array, group: number, friction: number, surface: Surface, size?: number): Promise<RAPIER.Collider[]>;
   R: typeof RAPIER; world: RAPIER.World;
   /** Static triangle mesh in world space. */
   addStaticMesh(obj: THREE.Object3D, surface?: Surface, groups?: number): RAPIER.Collider[];

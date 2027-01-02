@@ -4,7 +4,8 @@ import type { Quality } from './types';
 export type SteerMode = 'slider' | 'stick' | 'buttons';
 export interface Settings {
   quality: Quality['key'] | 'auto';
-  dynamicResolution: boolean;
+  /** Quality ladder: automatic or one fixed level. */
+  perfMode: 'auto' | 'smooth' | 'balanced' | 'beautiful'; showPerf: boolean;
   fov: number;
   cameraDistance: number;
   lookSens: number; touchLookSens: number; padLookSens: number; invertY: boolean;
@@ -16,7 +17,7 @@ export interface Settings {
   minimap: boolean; subtitles: boolean; headBob: number;
 }
 export const DEFAULTS: Settings = {
-  quality: 'auto', dynamicResolution: true, fov: 55, cameraDistance: 1,
+  quality: 'auto', perfMode: 'auto', showPerf: false, fov: 55, cameraDistance: 1,
   lookSens: 1, touchLookSens: 1, padLookSens: 1, invertY: false,
   touchSize: 1, touchOpacity: 0.75, steerMode: 'slider', touchPos: {}, keys: {},
   volMaster: 0.8, volFx: 1, volAmb: 0.8, minimap: true, subtitles: true, headBob: 0.6,

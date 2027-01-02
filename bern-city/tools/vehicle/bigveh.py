@@ -2,7 +2,7 @@
 import sys, time, numpy as np
 from surf import *; from prims import *; from glb import Glb
 import materials, textures
-OUT = '/home/user/familyhub/bern-city/test-out/vehicle/'; RED = (.42, .010, .014); inf = 9.
+OUT = os.path.abspath(os.path.dirname(os.path.abspath(__file__)) + '/../..') + '/test-out/vehicle/'; RED = (.42, .010, .014); inf = 9.
 A_ = lambda *a: (lambda x, y, z: np.minimum.reduce([np.broadcast_to(f(x, y, z), np.shape(x)) for f in a if f is not None]))
 O_ = lambda *a: (lambda x, y, z: np.maximum.reduce([np.broadcast_to(f(x, y, z), np.shape(x)) for f in a if f is not None]))
 N_ = lambda *a: (lambda x, y, z: -np.maximum.reduce([np.broadcast_to(f(x, y, z), np.shape(x)) for f in a if f is not None]))

@@ -2,7 +2,7 @@
 import numpy as np, os
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 from scipy.ndimage import gaussian_filter
-OUT = '/home/user/familyhub/bern-city/test-out/vehicle/tex/'; os.makedirs(OUT, exist_ok=True)
+OUT = os.path.abspath(os.path.dirname(os.path.abspath(__file__)) + '/../..') + '/test-out/vehicle/tex/'; os.makedirs(OUT, exist_ok=True)
 FB = '/usr/share/fonts/opentype/inter/Inter-Bold.otf'; FD = '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'
 def normal(h, s, wrap=True):
     m = 'wrap' if wrap else 'edge'; gy, gx = np.gradient(np.pad(h, 1, mode=m)); gx, gy = gx[1:-1, 1:-1] * s, gy[1:-1, 1:-1] * s; n = np.stack([-gx, gy, np.ones_like(h)], -1); n /= np.linalg.norm(n, axis=-1, keepdims=True)

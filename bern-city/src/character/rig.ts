@@ -10,7 +10,7 @@ type Target = { pos: THREE.Vector3; quat?: THREE.Quaternion; pole?: THREE.Vector
 interface Action { clip: Clip; t: number; w: number; fade: number; speed: number; loop: boolean; out: boolean; done: () => void; finished: boolean }
 /** Clip that continues after a one-shot action ends in a new posture. */
 /** Relaxed face: the neutral scan of the base mesh looks slightly surprised. */
-const REST_FACE: Record<string, number> = { browDown: 0.3, squint: 0.1, smile: 0.1 };
+const REST_FACE: Record<string, number> = { browDown: 0.12, smile: 0.26 };
 const NEXT: Record<string, string> = { sit_down: 'sit_idle', lie_down: 'lie_idle', phone_out: 'phone_use' };
 /** One-shot actions whose last frame is held until stop() or the next action. */
 const HOLD = new Set(['get_up', 'pickup']);
@@ -72,7 +72,7 @@ export class CharacterRig implements ICharacterRig {
       const ac = new THREE.Vector3(X[ix] - X[pk], X[ix + 1] - X[pk + 1], X[ix + 2] - X[pk + 2]), up = new THREE.Vector3().crossVectors(ac, f).multiplyScalar(s === 'l' ? 1 : -1).normalize(), x = new THREE.Vector3().crossVectors(up, f).normalize(), q = new Float64Array(4);
       qcols(q, 0, x.x, x.y, x.z, up.x, up.y, up.z, f.x, f.y, f.z); return { q, grip: [0, -0.026 * this.k, len * 0.88] };
     };
-    this.handRest = { l: hr('l'), r: hr('r') }; this.idleT = 7 + this.rnd() * 9; this.idleClock = this.rnd() * 8; this.heading = object.rotation.y; this.time = this.rnd() * 20;
+    this.handRest = { l: hr('l'), r: hr('r') }; this.idleT = 3 + this.rnd() * 4; this.idleClock = this.rnd() * 8; this.heading = object.rotation.y; this.time = this.rnd() * 20;
   }
 
   bone(name: string): THREE.Bone { const b = this.byName.get(name); if (!b) throw new Error(`Knochen fehlt: ${name}`); return b; }
@@ -82,7 +82,7 @@ export class CharacterRig implements ICharacterRig {
     const o = Math.max(dt, 1e-4), nx = p.velocity.x, nz = p.velocity.z; this.ax = damp(this.ax, (nx - this.vx) / o, 0.12, dt); this.az = damp(this.az, (nz - this.vz) / o, 0.12, dt); this.vx = nx; this.vz = nz;
     this.yawRate = damp(this.yawRate, wrap(p.heading - this.heading) / o, 0.08, dt); this.heading = p.heading; this.object.rotation.y = p.heading;
     if (p.grounded && !this.grounded) { this.dipV -= Math.min(1.6, Math.abs(Math.min(0, this.lastVy)) * 0.28); this.resetFeet(true); }
-    this.lastVy = p.velocity.y; this.grounded = p.grounded; this.crouch = damp(this.crouch, p.crouch, 0.12, dt); this.slope = p.slope ?? 0;
+    this.lastVy = p.velocity.y; this.grounded = p.grounded; this.crouch = damp(this.crouch, p.crouch, 0.12, dt); this.slope = damp(this.slope, p.slope ?? 0, 0.10, dt);
   }
   private lastVy = 0;
   play(name: string, opts: { layer?: 'full' | 'upper'; fade?: number; speed?: number; loop?: boolean } = {}): Promise<void> {
@@ -152,7 +152,7 @@ export class CharacterRig implements ICharacterRig {
     const was = this.moving; this.moving = this.grounded && (was ? v > 0.10 : v > 0.16) && fullW < 0.6;
     this.gaits(v, fx, fz); const d = this.duty;
     if (this.moving && !was) { const L = this.feet.l, R = this.feet.r, prog = (f: Foot) => (f.x - o.x) * this.vx + (f.z - o.z) * this.vz; const left = L.swing ? true : R.swing ? false : Math.abs(fx) > 0.6 ? fx > 0 : prog(L) <= prog(R) + 1e-3; this.phase = left ? d : fract(d + 0.5); }
-    this.gw = clamp(this.gw + (this.moving ? dt / 0.24 : -dt / 0.30), 0, 1); const gw = this.gw * this.gw * (3 - 2 * this.gw);
+    this.gw = clamp(this.gw + (this.moving ? dt / 0.24 : -dt / 0.38), 0, 1); const gw = this.gw * this.gw * (3 - 2 * this.gw);
     if (this.moving) { let rate = v / this.stride; if (!this.cheap) for (const s of SIDES) { const f = this.feet[s]; if (!f.swing) { const b = -((f.x - o.x) * this.vx + (f.z - o.z) * this.vz) / v - this.stride * d * 0.70; rate *= 1 + 0.9 * clamp(b / 0.18, 0, 1); } } this.phase = fract(this.phase + rate * dt); }
     // ---- base pose
     Q.fill(0); C.fill(0); this.idleClock += dt; const idle = this.anims.get('idle');
@@ -197,7 +197,7 @@ export class CharacterRig implements ICharacterRig {
   private variation(dt: number, gw: number) {
     if (this.moving || this.full.length) { this.idleT = Math.max(this.idleT, 3); if (!this.idleAlt) return; }
     const a = this.idleAlt;
-    if (!a) { this.idleT -= dt; if (this.idleT < 0) { const n = this.rnd() < 0.62 ? 'idle_shift' : 'idle_look'; this.idleAlt = { clip: this.anims.get(n), t: n === 'idle_shift' && this.rnd() < 0.5 ? 4.6 : 0, w: 0 }; this.idleT = 6 + this.rnd() * 14; } return; }
+    if (!a) { this.idleT -= dt; if (this.idleT < 0) { const n = this.rnd() < 0.62 ? 'idle_shift' : 'idle_look'; this.idleAlt = { clip: this.anims.get(n), t: n === 'idle_shift' && this.rnd() < 0.5 ? 4.6 : 0, w: 0 }; this.idleT = 4 + this.rnd() * 9; } return; }
     a.t += dt; const end = a.clip.dur - 0.6; a.w = clamp(a.w + (a.t > end || this.moving ? -dt : dt) / 0.7, 0, 1); if (a.w <= 0 && a.t > 0.1) { this.idleAlt = null; return; }
     // both are weighted sums at this point; adding with the matching share keeps the total at 1 - gw
     const w = this.ease(a.w) * (1 - gw), Q = this.Q, C = this.C; for (let i = 0; i < Q.length; i++) Q[i] *= 1 - this.ease(a.w); for (let i = 0; i < CH; i++) C[i] *= 1 - this.ease(a.w); a.clip.add(a.t, w, Q, C);
@@ -277,8 +277,10 @@ export class CharacterRig implements ICharacterRig {
   private body(dt: number, v: number, gw: number, fx: number, fz: number, ground: number) {
     const { Q, X, G, L, C, t3: t, id, k } = this, o = this.object, pi = id('pelvis'), s1 = id('spine_01'), s2 = id('spine_02'), s3 = id('spine_03'), nk = id('neck_01'), hd = id('head'), sh = Math.sin(this.heading), ch = Math.cos(this.heading);
     // ---- inertia: lean into acceleration and curves
-    const acc = clamp(sh * this.ax + ch * this.az, -9, 9), lat = clamp(v * this.yawRate, -9, 9); this.lean[0] = damp(this.lean[0], acc * 0.016 * ground, 0.16, dt); this.lean[1] = damp(this.lean[1], -lat * 0.030 * ground, 0.16, dt);
+    const acc = clamp(sh * this.ax + ch * this.az, -9, 9), lat = clamp(v * this.yawRate, -9, 9); { const h = Math.min(dt, 0.034), w = 8.5; this.leanV += ((acc * 0.019 * ground - this.lean[0]) * w * w - 2 * 0.52 * w * this.leanV) * h; this.lean[0] = clamp(this.lean[0] + this.leanV * h, -0.16, 0.16); } this.lean[1] = damp(this.lean[1], -lat * 0.030 * ground, 0.16, dt);
     this.add(pi, this.lean[0] * 0.5, this.lean[1] * 0.45, 0); this.add(s2, this.lean[0] * 0.6, this.lean[1] * 0.35, 0); this.add(nk, -this.lean[0] * 0.5, -this.lean[1] * 0.4, 0);
+    // loose arms stay behind when the body starts and swing on when it stops
+    for (const s of SIDES) { this.add(id(`upperarm_${s}`), this.lean[0] * 1.5, 0, 0); this.add(id(`lowerarm_${s}`), -Math.max(0, -this.lean[0]) * 1.4, 0, 0); }
     // ---- breathing
     this.exertion = clamp(this.exertion + (v > 3 ? dt / 14 : -dt / 22), 0, 1); this.breath += dt * (0.25 + 0.45 * this.exertion) * 2 * Math.PI; const b = Math.sin(this.breath) * (0.010 + 0.014 * this.exertion) * (1 - 0.6 * gw); this.add(s2, -b, 0, 0); this.add(s3, -b * 0.7, 0, 0); this.add(nk, b * 1.3, 0, 0); this.add(id('clavicle_l'), 0, -b * 0.8, 0); this.add(id('clavicle_r'), 0, b * 0.8, 0);
     // ---- external lean and crouch
@@ -305,7 +307,7 @@ export class CharacterRig implements ICharacterRig {
     if (feetOn || this.footT.l.w || this.footT.r.w) for (let i = 0; i < 2; i++) this.leg(SIDES[i], i * 8, fx, fz);
     for (const s of SIDES) this.arm(s, dt);
   }
-  private breath = 0; private out = [0, 0, 0]; private ankles = new Float64Array(16);
+  private breath = 0; private leanV = 0; private out = [0, 0, 0]; private ankles = new Float64Array(16);
   /** Ankle position and foot rotation (root space) from the print, its roll-over pitch and lift. */
   private ankle(s: Side, o: number, ground: number) {
     const f = this.feet[s], A = this.ankles, t = this.t3, C = this.C, ci = s === 'l' ? 3 : 10, root = this.object.position, sh = Math.sin(this.heading), ch = Math.cos(this.heading), k = this.k;
@@ -402,7 +404,7 @@ export class CharacterRig implements ICharacterRig {
     const p = this.bones[this.id('pelvis')]; p.position.set(this.out[0] - this.L[0], this.out[1] - this.L[1], this.out[2] - this.L[2]);
     // blinking: every two to six seconds, sometimes twice
     this.blinkT -= dt; if (this.blinkT < 0 && this.blinkP < 0) { this.blinkP = 0; this.blinkT = this.rnd() < 0.15 ? 0.3 : 2 + this.rnd() * 4.5; } let b = 0; if (this.blinkP >= 0) { this.blinkP += dt; const x = this.blinkP; b = x < 0.07 ? x / 0.07 : x < 0.10 ? 1 : 1 - (x - 0.10) / 0.15; if (x > 0.25) { this.blinkP = -1; b = 0; } }
-    b = Math.max(b, this.expr.blink ?? 0, clamp(0.13 + this.gaze.ep * 0.7, 0.05, 0.38)); // relaxed lids cover the top of the iris
+    b = Math.max(b, this.expr.blink ?? 0, clamp(0.05 + this.gaze.ep * 0.7, 0.0, 0.34)); // relaxed lids cover the top of the iris
     if (this.teeth) this.teeth.visible = (this.expr.mouthOpen ?? 0) > 0.06 || (this.expr.smile ?? 0) > 0.35; // closed lips: nothing may shine through
     for (const { m, i } of this.morphs) { const w = m.morphTargetInfluences!; for (const n in i) w[i[n]] = n === 'blink' ? b : n === 'mouthOpen' ? (this.expr[n] ?? 0) - 0.10 * (1 - Math.min(1, (this.expr[n] ?? 0) * 4)) : (this.expr[n] ?? 0) + (REST_FACE[n] ?? 0); }
   }

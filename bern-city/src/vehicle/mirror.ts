@@ -1,6 +1,7 @@
-// Working rear-view mirrors in the cockpit: one small render target per mirror, one mirror refreshed at a time.
+// Working rear-view mirrors in the cockpit (not on the phone level, there they are polished metal): one small render target per mirror, one mirror refreshed at a time.
 // The city is culled again for the mirror camera (World.renderFor), so that houses, trees and ground behind the car are really there.
 import * as THREE from 'three';
+import { LAYER } from '../render/csm';
 import type { GameContext, ISystem } from '../core/types';
 import type { Vehicle } from './vehicle';
 // node, size on desktops, vertical field of view, sideways and downward aim
@@ -11,7 +12,7 @@ export class MirrorRig {
   /** Pause between two refreshes in seconds and sight distance; phones get a smaller picture less often. */
   private gap: number; private range: number;
   constructor(private ctx: GameContext) {
-    const q = ctx.quality, low = q.mobile || q.key === 'performance', k = low ? .6 : 1; this.gap = low ? .14 : q.key === 'balanced' ? .05 : 1 / 45; this.range = low ? 110 : 220; this.cam.far = this.range;
+    const q = ctx.quality, low = q.mobile, k = low ? .6 : 1; this.gap = low ? .14 : q.key === 'balanced' ? .05 : 1 / 45; this.range = low ? 110 : 220; this.cam.far = this.range; this.cam.layers.enable(LAYER.MOVING);
     this.rt = DEF.map(d => new THREE.WebGLRenderTarget(Math.round(d[1] * k), Math.round(d[2] * k), { type: THREE.HalfFloatType, samples: low ? 0 : 2 })); this.mat = this.rt.map((r, i) => { if (!i) { r.texture.wrapT = THREE.RepeatWrapping; r.texture.repeat.y = -1; } /* the glass of the centre mirror is mapped upside down */ return new THREE.MeshBasicMaterial({ map: r.texture, name: 'mirror', fog: false, color: '#c8ccd0' }); });
   }
   private attach(v: Vehicle | null): void { for (const [m, o] of this.old) m.material = o; this.old = []; this.car = v; this.fresh = 0; if (!v) return; DEF.forEach((d, i) => { if (v.has(d[0])) v.node(d[0]).traverse(o => { const m = o as THREE.Mesh; if (m.isMesh && (m.material as THREE.Material).name === 'mirror') { this.old.push([m, m.material]); m.material = this.mat[i]; } }); }); }

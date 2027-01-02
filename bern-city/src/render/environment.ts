@@ -8,7 +8,7 @@ import { bernNow, ephemeris } from './astro';
 import { B, VOL, MAX_VOL, installShading, makeNoise } from './shading';
 import { CloudMap } from './clouds';
 import { Sky } from './sky';
-import { SunCascades } from './csm';
+import { SunCached, SunCascades } from './csm';
 import { HeightMap, Precipitation } from './precip';
 
 export const SUN_E = 25;
@@ -27,6 +27,8 @@ const NIGHT = { zenith: [0.0022, 0.0030, 0.0050], horizon: [0.0078, 0.0079, 0.00
 
 export interface IndoorVolume { center: [number, number, number]; half: [number, number, number]; heading?: number; /** Remaining share of sky light. */ sky: number; /** Irradiance added inside (linear RGB). */ ambient: [number, number, number] }
 
+const byDist = (a: { d?: number }, b: { d?: number }) => a.d! - b.d!;
+
 export class Environment implements IEnvironment {
   date = new Date(2026, 5, 18); hour = 10.5; timeScale = 12; weather: Weather = 'clear';
   wetness = 0; snow = 0; night = 0; interior = 0;
@@ -36,11 +38,12 @@ export class Environment implements IEnvironment {
   /** Wind vector in m/s (x east, y = world z). */
   readonly wind = new THREE.Vector2(2, 0.6);
   rain = 0; snowfall = 0; visibility = 30000;
-  readonly atmo = new Atmosphere(); sky!: Sky; clouds!: CloudMap; csm!: SunCascades; height!: HeightMap; precip!: Precipitation;
+  readonly atmo = new Atmosphere(); sky!: Sky; clouds!: CloudMap; csm!: SunCascades | SunCached; height!: HeightMap; precip!: Precipitation;
   private p: W = { ...WEATHER.clear }; private ctx!: GameContext; private t = 0; private atmoSun = 9; private atmoTurb = 0;
-  private pmrem!: THREE.PMREMGenerator; private envRt: THREE.WebGLRenderTarget | null = null; private iblAge = 0; private iblKey = [9, 9, 9, 9, 9];
-  private lastSun = new THREE.Vector3(); private flash = 0; private nextFlash = 6; private volumes = new Map<number, IndoorVolume>(); private volId = 1; private noise!: THREE.DataTexture;
+  private pmrem!: THREE.PMREMGenerator; private envRt: THREE.WebGLRenderTarget | null = null; private envSize = 256; private lite = false; private cloudN = 0; private cloudDt = 0; private atmoNext = [0, 0]; private iblAge = 0; private iblKey = [9, 9, 9, 9, 9];
+  private lastSun = new THREE.Vector3(); private flash = 0; private nextFlash = 6; private volumes = new Map<number, IndoorVolume & { d?: number }>(); private volId = 1; private noise!: THREE.DataTexture;
   private lightDir = new THREE.Vector3(0, 1, 0); private sunBreak = 1;
+  /** 0 in rooms without any opening to the sky (closed garage, lift): nothing there is lit by the sun. Written by src/core/zones.ts. */ sunGain = 1;
   onThunder?: (distance: number) => void;
 
   async init(ctx: GameContext, q: EngineQuality, cloudNoise: ArrayBuffer) {
@@ -49,12 +52,14 @@ export class Environment implements IEnvironment {
     this.height = new HeightMap(ctx.renderer, q.mobile ? 384 : 512);
     // The sky samples its own copy because the shared one is hidden from uniform cloning.
     const skyNoise = this.noise.clone();
-    installShading(this.noise, this.height.rt.texture);
+    installShading(this.noise, this.height.rt.texture, q.lite);
     this.clouds = new CloudMap(ctx.renderer, q.cloudRes, q.cloudSteps, cloudNoise);
     this.sky = new Sky(this.atmo.texture, this.clouds.uniforms, skyNoise);
-    this.csm = new SunCascades(ctx.scene, q);
+    this.csm = q.lite ? new SunCached(ctx.scene, q) : new SunCascades(ctx.scene, q);
     this.precip = new Precipitation(q.precip, this.height.rt.texture);
-    this.pmrem = new THREE.PMREMGenerator(ctx.renderer);
+    this.pmrem = new THREE.PMREMGenerator(ctx.renderer); this.envSize = q.envSize; this.lite = q.lite;
+    // The same target is filled again each time: no allocation and no new texture for every material.
+    const G = this.pmrem as unknown as { _allocateTarget(): THREE.WebGLRenderTarget }, make = G._allocateTarget.bind(G); G._allocateTarget = () => this.envRt ?? make();
     ctx.scene.add(this.sky.mesh, this.sky.stars, this.precip.group);
     ctx.scene.fog = new THREE.FogExp2(0xffffff, 1e-4); // Only switches USE_FOG on, see shading.ts.
     this.settle();
@@ -86,7 +91,7 @@ export class Environment implements IEnvironment {
     this.compute(true); this.clouds.params = this.cloudParams(); this.clouds.refresh(this.sunDir); this.updateIbl(); this.csm.invalidate(); this.height.invalidate();
   }
   /** After WebGL context loss. */
-  restore() { this.envRt = null; this.clouds.reset(); this.settle(); }
+  restore() { this.envRt = null; this.clouds.reset(); if (this.csm instanceof SunCached) this.csm.reset(); this.settle(); }
 
   private cloudParams() { return { coverage: this.p.cover, density: this.p.dens, height: this.p.base, thickness: this.p.thick, seed: (this.date.getDate() * 0.137) % 1 }; }
 
@@ -95,8 +100,10 @@ export class Environment implements IEnvironment {
     this.moonPhase = e.phase; this.sky.setSidereal(e.lst);
     const p = this.p, el = Math.asin(this.sunDir.y);
     if (force || Math.abs(el - this.atmoSun) > (Math.abs(el) < 0.2 ? 0.0025 : 0.008) || Math.abs(p.turb - this.atmoTurb) > 0.15) {
-      this.atmo.update(el, p.turb); this.atmoSun = el; this.atmoTurb = p.turb;
+      // The table takes 13 ms on a desktop processor: while playing on a phone it is filled two rows per picture.
+      if (this.lite && !force && Math.abs(el - this.atmoSun) < 0.05) { if (!this.atmo.busy) { this.atmo.start(el, p.turb); this.atmoNext[0] = el; this.atmoNext[1] = p.turb; } } else { this.atmo.update(el, p.turb); this.atmoSun = el; this.atmoTurb = p.turb; }
     }
+    if (this.atmo.busy && this.atmo.work(2)) { this.atmoSun = this.atmoNext[0]; this.atmoTurb = this.atmoNext[1]; }
     // The disc sinks gradually and forward scattered light joins the beam, which softens the extreme red of a point source.
     const red = (k: number) => { const Y = 0.2126 * this.atmo.sunT[0] + 0.7152 * this.atmo.sunT[1] + 0.0722 * this.atmo.sunT[2], m = k * (1 - THREE.MathUtils.smoothstep(el, 0.02, 0.35)); return this.atmo.sunT.map((v) => v + (Y - v) * m); };
     const beam = red(0.38), high = red(0.62);
@@ -150,13 +157,14 @@ export class Environment implements IEnvironment {
     this.fogColor.setRGB(fa[0], fa[1], fa[2]);
     this.csm.setColor(L.sun, 1);
   }
+  /** Direction of the light that casts shadows. */ get shadowDir() { return this.lightDir; }
   private fogColor = new THREE.Color();
 
   private updateIbl() {
-    const old = this.envRt, gl = this.ctx.renderer;
-    this.envRt = this.pmrem.fromScene(this.sky.iblScene, 0, 0.1, 100);
+    const gl = this.ctx.renderer;
+    this.envRt = this.pmrem.fromScene(this.sky.iblScene, 0, 0.1, 100, { size: this.envSize });
     this.ctx.scene.environment = this.envRt.texture;
-    old?.dispose(); gl.setRenderTarget(null);
+    gl.setRenderTarget(null);
     this.iblAge = 0; this.iblKey = this.key();
   }
   private key() { const L = this.light; return [Math.log2(L.skyE + 0.01), Math.log2(L.sunE + 0.01) * 0.5, this.p.oc * 4, this.p.cover * 4, this.sunDir.y * 6 + this.sunDir.x * 3]; }
@@ -190,7 +198,8 @@ export class Environment implements IEnvironment {
     if (this.lastSun.lengthSq() && Math.min(jump, this.lastSun.dot(this.sunDir)) < 0.9975) { this.lastSun.copy(this.sunDir); this.settle(); return; }
     this.lastSun.copy(this.sunDir);
     this.clouds.params = this.cloudParams();
-    this.clouds.update(dt, this.wind, this.light.isMoon ? this.moonDir : this.sunDir);
+    // Phones draw a part of the cloud map in every third picture only.
+    if (this.lite) { this.cloudDt += dt; if (++this.cloudN % 3 === 0) { this.clouds.update(this.cloudDt, this.wind, this.light.isMoon ? this.moonDir : this.sunDir); this.cloudDt = 0; } } else this.clouds.update(dt, this.wind, this.light.isMoon ? this.moonDir : this.sunDir);
     this.iblAge += dt;
     if (this.iblAge > 1.5) { const a = this.key(); if (a.some((v, i) => Math.abs(v - this.iblKey[i]) > 0.09)) this.updateIbl(); }
     this.ctx.scene.environmentIntensity = 1 + this.flash * 0.8 / Math.max(0.05, this.light.skyE / Math.PI);
@@ -201,21 +210,21 @@ export class Environment implements IEnvironment {
     this.writeVolumes(cam.position);
     if (this.wetness > 0.002 || this.snow > 0.002 || this.rain > 0 || this.snowfall > 0) this.height.update(this.ctx.scene, cam.position, dt);
     // Closed rooms under ground hide the buildings above them, and with those the shadow that keeps the sun out.
-    const shut = !!(this.ctx.systems.get('world') as unknown as { covered?: boolean } | undefined)?.covered;
+    const shut = this.sunGain === 0;
     if (shut !== this.shut) { this.shut = shut; for (const l of this.csm.lights) l.intensity = shut ? 0 : 1; if (!shut) this.csm.invalidate(); }
     if (shut) for (const l of this.csm.lights) l.intensity = 0;
     this.csm.update(cam, this.lightDir, shut ? 0 : this.light.sunE);
     const c = this.tmp.copy(this.fogColor).lerp(this.light.sky, 0.0).multiplyScalar(1.15);
     this.precip.update(dt, cam.position, this.rain, this.snowfall, this.wind, c);
   }
-  private tmp = new THREE.Color();
+  private tmp = new THREE.Color(); private pick: (IndoorVolume & { d?: number })[] = [];
 
   private shut = false;
   private writeVolumes(p: THREE.Vector3) {
     // The nearest volumes win when more exist than the shader supports.
     const d = (v: IndoorVolume) => Math.hypot(Math.max(0, Math.abs(p.x - v.center[0]) - v.half[0]), Math.max(0, Math.abs(p.y - v.center[1]) - v.half[1]), Math.max(0, Math.abs(p.z - v.center[2]) - v.half[2]));
-    const list = [...this.volumes.values()];
-    const pick = list.length > MAX_VOL ? list.map((v) => [d(v), v] as const).sort((a, b) => a[0] - b[0]).slice(0, MAX_VOL).map((x) => x[1]) : list;
+    const pick = this.pick; pick.length = 0; for (const v of this.volumes.values()) { v.d = d(v); if (this.volumes.size <= MAX_VOL || v.d < 120) pick.push(v); }
+    if (pick.length > MAX_VOL) { pick.sort(byDist); pick.length = MAX_VOL; }
     let inside = 0;
     pick.forEach((v, i) => {
       const h = v.heading ?? 0, c = Math.cos(h), s = Math.sin(h), o = i * 12;

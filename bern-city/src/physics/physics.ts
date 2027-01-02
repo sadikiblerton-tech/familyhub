@@ -1,6 +1,7 @@
 // Rapier wrapper: fixed step, collision groups, surface tags, interpolation of dynamic bodies.
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
+import { Slices } from '../core/perf';
 import { GROUP, type IPhysics, type RayHit, type Surface } from '../core/types';
 
 /** Builds Rapier interaction groups: membership bits and filter bits. */
@@ -18,11 +19,14 @@ export class Physics implements IPhysics {
   private ray!: RAPIER.Ray;
   private static ready?: Promise<void>;
   onStep: (() => void)[] = [];
+  /** Loading screen: larger pieces, nobody waits for pictures. */ behindScreen = true;
 
   async init() {
     await (Physics.ready ??= RAPIER.init());
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = STEP;
+    // The library walks over every body and collider after each step to look for soft bodies; the game has none (4 ms per step on a phone).
+    (this.world as unknown as { mapNewSoftBodies(): void }).mapNewSoftBodies = () => {};
     this.ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
     return this;
   }
@@ -137,6 +141,17 @@ export class Physics implements IPhysics {
     return { move: out, grounded };
   }
 
+  /** Static ground or building mesh in world space, built in small pieces between pictures; one large piece would stop the game for a tenth of a second. */
+  async meshLater(verts: Float32Array, idx: Uint32Array, group: number, friction: number, surface: Surface, size = 900): Promise<RAPIER.Collider[]> {
+    const n = idx.length / 3, S = new Slices(this.behindScreen ? 40 : 4), order = new Uint32Array(n), cell = new Float64Array(n), out: RAPIER.Collider[] = [];
+    for (let i = 0; i < n; i++) { order[i] = i; const a = idx[i * 3] * 3; cell[i] = Math.floor(verts[a] / 24) * 4096 + Math.floor(verts[a + 2] / 24); } if (n > size) order.sort((a, b) => cell[a] - cell[b]);
+    for (let from = 0; from < n; from += size) {
+      if (S.due) await S.rest(); const map = new Map<number, number>(), vs: number[] = [], to = Math.min(n, from + size), ix = new Uint32Array((to - from) * 3);
+      for (let i = from; i < to; i++) for (let k = 0; k < 3; k++) { const a = idx[order[i] * 3 + k]; let b = map.get(a); if (b === undefined) { map.set(a, b = map.size); vs.push(verts[a * 3], verts[a * 3 + 1], verts[a * 3 + 2]); } ix[(i - from) * 3 + k] = b; }
+      const c = this.world.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(vs), ix).setCollisionGroups(groups(group)).setFriction(friction)); this.setSurface(c, surface); out.push(c);
+    }
+    return out;
+  }
   setSurface(c: RAPIER.Collider, s: Surface) { this.surfaces.set(c.handle, s); }
   surfaceOf(c: RAPIER.Collider): Surface { return this.surfaces.get(c.handle) ?? 'concrete'; }
   removeCollider(c: RAPIER.Collider) { this.surfaces.delete(c.handle); this.world.removeCollider(c, true); }

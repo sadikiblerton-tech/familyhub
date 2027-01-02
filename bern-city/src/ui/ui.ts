@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { Action, Interaction, IUi, Weather } from '../core/types';
 import type { Game } from '../core/game';
 import { settings, type Settings } from '../core/settings';
+import { MODE_NAME, type PerfMode } from '../core/perf';
 import { ACTIONS } from '../input/input';
 import { icon } from './icons';
 import { CityMap } from './map';
@@ -19,8 +20,8 @@ export class Ui implements IUi {
   root = el('div'); menuOpen = false; map = new CityMap();
   private hud = el('div', 'hud'); private elClock = el('div', 'clock sh'); private elMini = el('div', 'mini'); private mini = document.createElement('canvas');
   private elCar = el('div', 'car sh'); private elPrompt = el('div', 'prompt sh'); private elToast = el('div', 'toast'); private elSub = el('div', 'sub sh'); private elGoal = el('div', 'goal sh'); private elFade = el('div', 'fade'); private reticle = el('div', 'reticle');
-  private panel: HTMLElement | null = null; private listEl: HTMLElement | null = null; private photoEl: HTMLElement | null = null; private mapEl: HTMLElement | null = null;
-  private inter = new Map<string, Interaction>(); private current: Interaction | null = null; private vehicle: VehicleHud | null = null; private timers = { toast: 0, sub: 0 }; private miniT = 0; private clockS = ''; private promptS = ''; private tab = 'Spiel';
+  private elPerf = el('div', 'perf'); private perfT = 0; private panel: HTMLElement | null = null; private listEl: HTMLElement | null = null; private photoEl: HTMLElement | null = null; private mapEl: HTMLElement | null = null;
+  private inter = new Map<string, Interaction>(); private current: Interaction | null = null; private vehicle: VehicleHud | null = null; private timers = { toast: 0, sub: 0 }; private miniK = ''; private miniT = 0; private clockS = ''; private promptS = ''; private tab = 'Spiel';
   /** Point used for interaction distance; defaults to the camera subject. */
   playerPos: ((out: THREE.Vector3) => THREE.Vector3) | null = null;
   private photoPrev = { ts: 0, mode: 'foot' as const }; private p = new THREE.Vector3(); private autofocus = true;
@@ -31,7 +32,7 @@ export class Ui implements IUi {
     const r = this.root; r.id = 'ui'; r.classList.toggle('touch', game.input.isTouch);
     this.elMini.append(this.mini); this.elPrompt.hidden = this.elSub.hidden = this.elGoal.hidden = this.elCar.hidden = this.reticle.hidden = true;
     this.elSub.setAttribute('aria-live', 'polite'); this.elToast.setAttribute('role', 'status');
-    this.hud.append(this.elMini, this.elClock, this.elCar, this.elPrompt, this.elGoal, this.reticle);
+    this.elPerf.hidden = true; this.hud.append(this.elPerf, this.elMini, this.elClock, this.elCar, this.elPrompt, this.elGoal, this.reticle);
     r.append(this.hud, this.elSub, this.elToast, this.elFade, el('div', 'turn', 'Bitte das Gerät quer halten.'));
     document.body.append(game.input.touch.root, r);
   }
@@ -51,7 +52,7 @@ export class Ui implements IUi {
     return new Promise((r) => setTimeout(r, ms));
   }
   menu(title: string, options: { label: string; detail?: string; act: () => void }[]) {
-    this.closeMenu(); const l = el('div', 'list'); const h = el('h2'); h.textContent = title; l.append(h); l.setAttribute('role', 'dialog');
+    this.closeMenu(); const l = el('div', options.length > 6 ? 'list two' : 'list'); const h = el('h2'); h.textContent = title; l.append(h); l.setAttribute('role', 'dialog');
     for (const o of options) { const b = el('button'); b.textContent = o.label; if (o.detail) { const s = el('small'); s.textContent = o.detail; b.append(s); } b.onclick = () => { this.closeMenu(); o.act(); }; l.append(b); }
     this.listEl = l; this.root.append(l); this.game.pushMode('menu'); this.menuOpen = true; (l.querySelector('button') as HTMLElement | null)?.focus();
   }
@@ -73,14 +74,27 @@ export class Ui implements IUi {
     if (t !== this.clockS) { this.clockS = t; const [a, b] = t.split('|'); this.elClock.innerHTML = `${icon(b)}<span>${a}</span>`; this.elClock.title = W_NAME[env.weather]; }
     // Vehicle block.
     const v = this.vehicle; this.elCar.hidden = !v;
-    if (v) { const blink = (performance.now() / 360 | 0) % 2 === 0; const s = `<div class="row">${icon('blinkL').replace('<svg', `<svg class="${v.blinkL && blink ? 'on' : ''}"`)}${icon('lights').replace('<svg', `<svg class="lamp ${v.lights ? 'on' : ''}"`)}${icon('blinkR').replace('<svg', `<svg class="${v.blinkR && blink ? 'on' : ''}"`)}<strong>${v.gear}</strong></div><b>${Math.round(Math.abs(v.kmh))}</b><span>km/h</span>`; if (s !== this.carS) { this.carS = s; this.elCar.innerHTML = s; } }
+    if (v) this.drawCar(v, (performance.now() / 360 | 0) % 2 === 0);
     this.pick();
     // Minimap at 20 Hz.
     this.miniT += dt; const show = settings.value.minimap && !this.photoEl; this.elMini.hidden = !show;
-    if (show && this.miniT > 0.05) { this.miniT = 0; const s = g.camera.subject; if (s) s.position(this.p); else this.p.copy(g.ctx.camera.position); const yaw = g.camera.yaw; this.map.draw(this.mini, this.p.x, this.p.z, v ? 1.1 + Math.min(1, Math.abs(v.kmh) / 70) : 0.75, yaw - Math.PI, { x: this.p.x, z: this.p.z, heading: s ? s.heading() : yaw }); }
+    if (show && this.miniT > 0.05) { this.miniT = 0; const s = g.camera.subject; if (s) s.position(this.p); else this.p.copy(g.ctx.camera.position); const yaw = g.camera.yaw, mk = `${Math.round(this.p.x * 10)},${Math.round(this.p.z * 10)},${Math.round(yaw * 200)},${s ? Math.round(s.heading() * 100) : 0},${this.map.version},${innerWidth},${this.map.markers.size}`; /* standing still: the picture stays */ if (mk !== this.miniK) { this.miniK = mk; this.map.draw(this.mini, this.p.x, this.p.z, v ? 1.1 + Math.min(1, Math.abs(v.kmh) / 70) : 0.75, yaw - Math.PI, { x: this.p.x, z: this.p.z, heading: s ? s.heading() : yaw }); } }
     if (this.photoEl) this.photoUpdate();
+    if (settings.value.showPerf === this.elPerf.hidden) this.elPerf.hidden = !settings.value.showPerf;
+    if (!this.elPerf.hidden && (this.perfT -= dt) < 0) { this.perfT = 0.5; this.elPerf.textContent = this.perfText(); }
   }
-  private carS = '';
+  /** Two short lines that stay readable on a screenshot. */
+  private perfText() {
+    const q = this.game.stats(), n = (v: number, d = 0) => v.toFixed(d).replace('.', ','), m = settings.value.perfMode, z = this.root.classList.contains('touch') ? '\n' : ' · ';
+    return `${n(q.fps)} Bilder/s · langsamste 1 %: ${n(q.low1)}${z}Ziel ${q.cap} · Rechenzeit ${n(q.cpuMs)} ms\n${q.size.w}×${q.size.h} (${n(q.scale * 100)} %)${z}${q.calls} Aufrufe · ${n(q.triangles / 1e6, 2)} Mio. Dreiecke · ${MODE_NAME[m]}, Stufe ${q.level} von 9`;
+  }
+  /** The speed block is built once; afterwards only what changed is written, so the page is not laid out anew with every km/h. */
+  private drawCar(v: NonNullable<Ui['vehicle']>, blink: boolean) {
+    let c = this.carN; if (!c) { this.elCar.innerHTML = `<div class="row">${icon('blinkL')}${icon('lights')}${icon('blinkR')}<strong> </strong></div><b> </b><span>km/h</span>`; const s = this.elCar.querySelectorAll('svg'), x = (q: string) => this.elCar.querySelector(q)!.firstChild as Text; s[1].classList.add('lamp'); c = this.carN = { s: [s[0], s[1], s[2]], on: [false, false, false], gear: x('strong'), kmh: x('b') }; }
+    const set = (i: number, on: boolean) => { if (c.on[i] !== on) { c.on[i] = on; c.s[i].classList.toggle('on', on); } }; set(0, v.blinkL && blink); set(1, !!v.lights); set(2, v.blinkR && blink);
+    const g = String(v.gear), k = String(Math.round(Math.abs(v.kmh))); if (c.gear.data !== g) c.gear.data = g; if (c.kmh.data !== k) c.kmh.data = k;
+  }
+  private carN: { s: SVGElement[]; on: boolean[]; gear: Text; kmh: Text } | null = null;
   private pick() {
     const g = this.game, inp = g.input, m = inp.mode; let best: Interaction | null = null, bs = Infinity;
     if (m === 'foot' || m === 'drive') {
@@ -135,13 +149,15 @@ export class Ui implements IUi {
     s.append(el('h3', '', 'Anzeige')); this.toggle(s, 'Minikarte', 'minimap'); this.toggle(s, 'Untertitel', 'subtitles');
   }
   private weather(s: HTMLElement) { const env = this.game.env, sel = el('select') as HTMLSelectElement; sel.className = 'key'; for (const [k, n] of Object.entries(W_NAME)) { const o = el('option') as HTMLOptionElement; o.value = k; o.textContent = n; o.style.color = '#111'; sel.append(o); } sel.value = env.weather; sel.onchange = () => env.setWeather(sel.value as Weather, true); this.row(s, 'Wetter', sel); }
-  private toggle(s: HTMLElement, label: string, k: 'minimap' | 'subtitles' | 'invertY' | 'dynamicResolution', note = '') { this.seg<boolean>(s, label, [[false, 'Aus'], [true, 'Ein']], this.S(k).get, this.S(k).set, note); }
+  private toggle(s: HTMLElement, label: string, k: 'minimap' | 'subtitles' | 'invertY' | 'showPerf', note = '') { this.seg<boolean>(s, label, [[false, 'Aus'], [true, 'Ein']], this.S(k).get, this.S(k).set, note); }
   private tabGfx(s: HTMLElement) {
-    const g = this.game; s.append(el('h3', '', 'Bildqualität'));
+    const g = this.game; s.append(el('h3', '', 'Leistung'));
+    this.seg<PerfMode>(s, 'Darstellung', (Object.keys(MODE_NAME) as PerfMode[]).map((k) => [k, MODE_NAME[k]]), this.S('perfMode').get, this.S('perfMode').set, 'Automatisch passt Auflösung und Details an dein Gerät an. Wirkt sofort.');
+    this.toggle(s, 'Leistung anzeigen', 'showPerf', 'Bilder pro Sekunde und Auslastung unten links.');
+    s.append(el('h3', '', g.ctx.quality.mobile ? 'Ansicht' : 'Bildqualität'));
     const start = settings.value.quality; let rb: HTMLElement | null = null;
-    this.seg(s, 'Stufe', [['auto', 'Auto'], ['performance', 'Niedrig'], ['balanced', 'Mittel'], ['high', 'Hoch'], ['ultra', 'Ultra']], this.S('quality').get, (v) => { settings.set('quality', v); if (rb) rb.hidden = v === start; }, `Aktiv: ${({ performance: 'Niedrig', balanced: 'Mittel', high: 'Hoch', ultra: 'Ultra' })[g.ctx.quality.key]}`);
+    if (!g.ctx.quality.mobile) this.seg(s, 'Stufe', [['auto', 'Auto'], ['performance', 'Niedrig'], ['balanced', 'Mittel'], ['high', 'Hoch'], ['ultra', 'Ultra']], this.S('quality').get, (v) => { settings.set('quality', v); if (rb) rb.hidden = v === start; }, `Aktiv: ${({ performance: 'Niedrig', balanced: 'Mittel', high: 'Hoch', ultra: 'Ultra' })[g.ctx.quality.key]}`);
     const b = el('button', 'act', 'Neu laden'); b.onclick = () => { g.save.save('auto'); location.reload(); }; rb = this.row(s, 'Neue Stufe anwenden', b, 'Der Spielstand wird vorher gesichert.').parentElement!; rb.hidden = true;
-    this.toggle(s, 'Dynamische Auflösung', 'dynamicResolution', 'Senkt die Auflösung höchstens auf 80 %.');
     this.range(s, 'Sichtfeld', 45, 75, 1, this.S('fov').get, this.S('fov').set, (v) => `${v}°`); this.range(s, 'Kameraabstand', 0.7, 1.6, 0.05, this.S('cameraDistance').get, this.S('cameraDistance').set); this.range(s, 'Kopfbewegung', 0, 1, 0.1, this.S('headBob').get, this.S('headBob').set);
   }
   private tabCtl(s: HTMLElement) {
@@ -158,9 +174,11 @@ export class Ui implements IUi {
   }
   private tabSnd(s: HTMLElement) { this.range(s, 'Gesamt', 0, 1, 0.05, this.S('volMaster').get, this.S('volMaster').set); this.range(s, 'Geräusche', 0, 1, 0.05, this.S('volFx').get, this.S('volFx').set); this.range(s, 'Umgebung', 0, 1, 0.05, this.S('volAmb').get, this.S('volAmb').set); }
   private editTouch() {
-    const t = this.game.input.touch, p = this.panel!; p.hidden = true; t.editing = true; t.root.classList.add('edit'); t.layout();
-    const b = el('button', 'act', 'Fertig'); b.style.cssText = 'position:absolute;left:50%;top:40%;transform:translateX(-50%);pointer-events:auto'; this.root.append(b);
-    b.onclick = () => { b.remove(); t.editing = false; t.root.classList.remove('edit'); t.layout(); p.hidden = false; };
+    const t = this.game.input.touch, p = this.panel!; p.hidden = true; t.editing = true; t.editMode = this.game.input.mode === 'drive' || this.game.camera.subject?.kind === 'vehicle' ? 'drive' : 'foot'; t.layout();
+    // the two sets of buttons share their places, so each is arranged on its own
+    const bar = el('div', 'arrange'), seg = el('div', 'seg'), b = el('button', 'act', 'Fertig'), show = () => { for (const [i, k] of (['foot', 'drive'] as const).entries()) seg.children[i].classList.toggle('on', t.editMode === k); t.layout(); };
+    for (const [k, l] of [['foot', 'Zu Fuss'], ['drive', 'Im Auto']] as const) { const x = el('button', '', l); x.onclick = () => { t.editMode = k; show(); }; seg.append(x); } bar.append(el('p', '', 'Tasten an die gewünschte Stelle ziehen'), seg, b); this.root.append(bar); show();
+    b.onclick = () => { bar.remove(); t.editing = false; t.layout(); p.hidden = false; };
   }
 
   /* ---------- large map ---------- */

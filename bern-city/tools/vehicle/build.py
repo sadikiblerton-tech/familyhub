@@ -1,6 +1,6 @@
 """python build.py <design,..> [draft] [ext] [prof]  ->  test-out/vehicle/<design>_raw.glb"""
-import sys, time; from designs import DESIGNS; from car import Car
-OUT = '/home/user/familyhub/bern-city/test-out/vehicle/'; A = sys.argv[2:]
+import os, sys, time; from designs import DESIGNS; from car import Car
+OUT = os.path.abspath(os.path.dirname(os.path.abspath(__file__)) + '/../..') + '/test-out/vehicle/'; A = sys.argv[2:]
 def one(n):
     t = time.time(); D = DESIGNS[n]()
     if 'ext' in A: D['interior'] = False

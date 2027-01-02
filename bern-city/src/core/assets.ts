@@ -4,12 +4,20 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
 import type { IAssets } from './types';
-import { imageUrl } from './packs';
+import { loadedImageUrl } from './packs';
 
 /** Resolves paths relative to the deployed folder, so "world/x.json" and "/world/x.json" both work. */
 export function resolveUrl(url: string): string {
   if (/^(https?:|data:|blob:)/.test(url)) return url;
   return new URL(url.replace(/^\/+/, '').replace(/^public\//, ''), document.baseURI).href;
+}
+
+/** Models are unpacked beside the game once a worker has answered; where the page may not start one, the game does it itself. */
+function startWorkers(): void {
+  try {
+    const u = URL.createObjectURL(new Blob(['postMessage(typeof WebAssembly)'], { type: 'text/javascript' })), w = new Worker(u), end = () => { w.terminate(); URL.revokeObjectURL(u); };
+    w.onmessage = (e) => { end(); if (e.data === 'object') MeshoptDecoder.useWorkers(2); }; w.onerror = (e) => { e.preventDefault(); end(); };
+  } catch { /* not allowed here */ }
 }
 
 export class Assets implements IAssets {
@@ -21,7 +29,7 @@ export class Assets implements IAssets {
   constructor(renderer: THREE.WebGLRenderer, private anisotropy: number, /** Uncompressed JPEG maps are halved until they fit; phones pay four bytes per texel for them. */ private maxImage = 4096) {
     this.ktx2.setTranscoderPath(resolveUrl('engine/basis/')).detectSupport(renderer);
     this.gltfLoader.setKTX2Loader(this.ktx2);
-    this.gltfLoader.setMeshoptDecoder(MeshoptDecoder as never);
+    this.gltfLoader.setMeshoptDecoder(MeshoptDecoder as never); startWorkers();
   }
   private once<T>(key: string, f: () => Promise<T>): Promise<T> {
     let p = this.cache.get(key) as Promise<T> | undefined;
@@ -56,7 +64,7 @@ export class Assets implements IAssets {
   }
   texture(url: string, opts: { srgb?: boolean; repeat?: boolean } = {}): Promise<THREE.Texture> {
     return this.once(`t:${url}:${opts.srgb}:${opts.repeat}`, async () => {
-      const t = await (/\.ktx2$/i.test(url) ? this.ktx2.loadAsync(resolveUrl(url)) : this.texLoader.loadAsync(imageUrl(resolveUrl(url))));
+      const t = await (/\.ktx2$/i.test(url) ? this.ktx2.loadAsync(resolveUrl(url)) : this.texLoader.loadAsync(await loadedImageUrl(resolveUrl(url))));
       const im = t.image as HTMLImageElement | undefined;
       if (/\.jpe?g$/i.test(url) && im && im.width > this.maxImage) {
         const k = 1 / 2 ** Math.ceil(Math.log2(im.width / this.maxImage)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
@@ -70,6 +78,8 @@ export class Assets implements IAssets {
       return t;
     });
   }
+  /** Lets go of parsed files that every system has read by now. */
+  forget() { for (const k of [...this.cache.keys()]) if (/^[jb]:/.test(k)) this.cache.delete(k); }
   json<T>(url: string): Promise<T> { return this.once('j:' + url, async () => (await this.fetchOk(url)).json() as Promise<T>); }
   bin(url: string): Promise<ArrayBuffer> {
     return this.once('b:' + url, async () => { const b = await (await this.fetchOk(url)).arrayBuffer(); this.bytes += b.byteLength; return b; });

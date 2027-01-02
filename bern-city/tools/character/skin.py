@@ -120,7 +120,7 @@ class Look:
         s.__dict__.update(k)
 
 
-def hair_region(B, p, look):
+def hair_region(B, p, look, ext=0.):
     """Scalp coverage 0..1 (hairline) for points p, in units of this head."""
     e = (B.J[ID['eye_l']] + B.J[ID['eye_r']]) / 2; top = B.headtop
     H = top - e[1]; x = np.abs(p[..., 0]); y = p[..., 1] - e[1]; z = p[..., 2] - e[2]
@@ -133,8 +133,8 @@ def hair_region(B, p, look):
     f = sstep(-.004, .007, y - yl + wob)                                  # frontal part
     side = sstep(-.052, -.060, z + wob - .010 * sstep(0, -.03, y) + .012 * sstep(.030, .06, y) * -1)  # behind the temple line
     ear_z = -.085
-    nape = -hl.get('nape', .078)
-    low = sstep(nape - .006, nape + .012, y + wob * 2 + .35 * np.minimum(z - ear_z, 0) * 0)
+    nape = -hl.get('nape', .078) - ext      # ext: the painted stubble runs out below the last cards
+    low = sstep(nape - .008 - ext * .8, nape + .014, y + wob * 2 - .012 * np.minimum((x / .045)**2, 1.5))          # the neckline is rounded towards the ears
     # clear around and in front of the ear except the sideburn
     burn = np.exp(-((z + .070) / .007)**2) * sstep(-hl.get('burn', .030), -hl.get('burn', .030) + .012, y)
     behind = sstep(-.100, -.108, z + wob) * low
@@ -209,14 +209,14 @@ def paint(B, uvF, faces, size, look, ao_mesh=None, detail=1.0, ao_rays=32):
         k = (brd * dots * min(1, .35 + look.beard * .75) * sstep(0, .3, brd * look.beard + .1))[..., None] * .55
         al = al * (1 - k) + hair * 1.1 * k
     # scalp below the hair
-    sc = hair_region(B, p, look) * isface if look.hairline != 'bald' else 0 * X
+    sc = hair_region(B, p, look, .007) * isface if look.hairline != 'bald' else 0 * X
     d, r = worley(p, 1000, sd + 31); k = (sc * (.62 + .38 * sstep(.5, .2, d)) * (.92 if not look.grey else .7))[..., None]
     al = al * (1 - k) + (hair * .80 + .02) * k
     # nails
     al = al * (1 - .6 * nails[..., None]) + np.array(look.tone) * [1.04, .94, .93] * .6 * nails[..., None]
     al *= (1 - .42 * (1 - np.clip(AO, 0, 1)**1.0))[..., None] * mulred(1 - np.clip(AO, 0, 1), (1.03, .97, .96))
-    t_ = (X / hs - .010) / .046; cy = (.0205 + .0085 * np.sin(np.clip(t_, 0, 1) * np.pi * .62) - .009 * np.clip(t_ - .55, 0, 1)) * hs; th = np.interp(t_, [-.1, .05, .4, .75, 1.05], [.0022, .0048, .0046, .0032, .0006]) * hs * look.brow
-    k = (np.exp(-((Y - cy) / np.maximum(th * .95, 1e-4))**2) * (t_ > -.06) * (t_ < 1.03) * fr * .42)[..., None]; al = al * (1 - k) + hair * k
+    t_ = (X / hs - .010) / .046; cy, th = brow_line(t_, hs, look)
+    k = (np.exp(-((Y - cy) / np.maximum(th * .95, 1e-4))**2) * (t_ > -.06) * (t_ < 1.03) * fr * .34)[..., None]; al = al * (1 - k) + hair * k
     # strokes: brows and short hairs across the hairline
     img = Image.fromarray(to8(dilate(al, M) if False else al)).convert('RGB')
     strokes(B, m, img, look, size)
@@ -255,6 +255,11 @@ def paint(B, uvF, faces, size, look, ao_mesh=None, detail=1.0, ao_rays=32):
     return dict(albedo=to8(dilate(al, M)), normal=enc_normal(dilate(nm, M)), orm=to8(dilate(orm, M)), mask=M)
 
 
+def brow_line(t, hs, look):
+    """Centre height and half thickness of the brow, t from the inner end (0) to the tail (1); nearly level at the inner end, or the face looks angry."""
+    return (.0212 + .0060 * np.sin(np.clip(t, 0, 1) * np.pi * .66) - .0085 * np.clip(t - .62, 0, 1)) * hs, np.interp(t, [-.1, .08, .4, .75, 1.05], [.0014, .0036, .0041, .0029, .0006]) * hs * look.brow
+
+
 def strokes(B, m, img, look, size):
     """Draws individual hairs (brows, hairline) through the local uv Jacobian."""
     rng = np.random.default_rng(look.seed + 5); dr = ImageDraw.Draw(img, 'RGBA')
@@ -281,7 +286,7 @@ def strokes(B, m, img, look, size):
             dr.line(pts[2:], fill=(*[int(x * 255) for x in np.clip(cc, 0, 1)], int(a * 130)), width=w)
     def browc(x):   # centre line height and half thickness over |x|
         t = (x / hs - .010) / .046
-        return (.0205 + .0085 * np.sin(np.clip(t, 0, 1) * np.pi * .62) - .0045 * np.clip(t - .55, 0, 1) * 2) * hs, np.interp(t, [-.1, .05, .4, .75, 1.05], [.0022, .0048, .0046, .0032, .0006]) * hs * look.brow
+        return brow_line(t, hs, look)
     def kb(p):
         x = abs(p[0]); cy, th = browc(x); t = (x / hs - .010) / .046
         return float(np.exp(-((p[1] - e[1] - cy) / max(th, 1e-4))**4)) * (1 if -.05 < t < 1.03 else 0)

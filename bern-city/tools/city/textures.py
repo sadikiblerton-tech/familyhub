@@ -1,10 +1,10 @@
-"""Procedural PBR textures (albedo sRGB, OpenGL normal, ORM) -> public/textures/<name>_{albedo,normal,orm}.jpg, 1024 px, tileable.
+"""Procedural PBR textures (albedo sRGB, OpenGL normal, ORM) -> tools/city/generated/<name>_{albedo,normal,orm}.jpg, 1024 px, tileable.
 Swap any of them for a scan with the same name and tile size (layers.json) and the game picks it up.
 Usage: python tools/city/textures.py [name ...]"""
 import json, os, sys, numpy as np, cv2
 from scipy.spatial import cKDTree
 from scipy import ndimage as ndi
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../public/textures'); N = 1024
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'generated'); N = 1024
 Y, X = np.mgrid[0:N, 0:N].astype('f4') / N
 R = lambda s: np.random.default_rng(s)
 def sm(a, b, x): t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)

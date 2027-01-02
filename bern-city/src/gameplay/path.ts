@@ -5,7 +5,7 @@ import { groups, type Physics } from '../physics/physics';
 
 const C = .25, N = 72;
 export function walkPath(phys: Physics, from: THREE.Vector3, to: THREE.Vector3, radius = .30): THREE.Vector3[] | null {
-  const R = phys.R, W = phys.world, g = groups(0xffff, GROUP.STATIC | GROUP.VEHICLE), cap = new R.Capsule(.45, radius), slim = new R.Capsule(.45, .2), cx = (from.x + to.x) / 2, cz = (from.z + to.z) / 2, H = new Map<number, number | null>(), half = N / 2; if (from.distanceTo(to) > N * C * .8) return null;
+  const R = phys.R, W = phys.world, g = groups(0xffff, GROUP.STATIC | GROUP.VEHICLE | GROUP.DOOR), cap = new R.Capsule(.45, radius), slim = new R.Capsule(.45, .2), cx = (from.x + to.x) / 2, cz = (from.z + to.z) / 2, H = new Map<number, number | null>(), half = N / 2; if (from.distanceTo(to) > N * C * .8) return null;
   const px = (i: number) => cx + (i - half) * C, key = (i: number, j: number) => i * N + j, id = { x: 0, y: 0, z: 0, w: 1 };
   const free = (x: number, y: number, z: number, s = cap) => !W.intersectionWithShape({ x, y: y + .42 + .45 + s.radius, z }, id, s, R.QueryFilterFlags.EXCLUDE_SENSORS, g);
   const cell = (i: number, j: number, y: number): number | null => { const k = key(i, j), h = H.get(k); if (h !== undefined) return h; const q = phys.groundAt(px(i), cz + (j - half) * C, y + .5, 1.2), v = q && Math.abs(q.y - y) < .3 && free(px(i), q.y, cz + (j - half) * C) ? q.y : null; H.set(k, v); return v; };

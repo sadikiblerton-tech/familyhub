@@ -4,18 +4,42 @@ import * as THREE from 'three';
 import { B, makeNoise } from '../render/shading';
 import { FADE_GLSL } from './glsl';
 
-export const LAYERS = ['concrete_board', 'concrete_smooth', 'washed_concrete', 'plaster', 'paint', 'metal', 'corrugated', 'roof_tiles', 'asphalt', 'asphalt_old', 'pavers', 'paving_blocks', 'cobble', 'gravel', 'ballast', 'grass', 'soil', 'wood', 'fabric', 'bark', 'rubber'] as const;
+export const LAYERS = ['concrete_board', 'concrete_smooth', 'washed_concrete', 'plaster', 'paint', 'metal', 'corrugated', 'roof_tiles', 'asphalt', 'asphalt_old', 'pavers', 'paving_blocks', 'cobble', 'gravel', 'ballast', 'grass', 'soil', 'wood', 'fabric', 'bark', 'rubber', 'bark_pine', 'bark_cherry', 'foliage', 'meadow', 'forest_floor'] as const;
 export const TILE = new Float32Array(LAYERS.length).fill(1);
 /** x = near detail distance, y = middle distance, z = crossfade width, w = draw distance. */
 export const LOD = new THREE.Vector4(42, 150, 10, 900);
 
+/** One grey pixel until the real picture has been loaded. */
+function dot() { const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); t.needsUpdate = true; return t; }
+/** Simpler ground for phones: one sample per layer. */
+export const ground = { lite: false };
 export const U: Record<string, THREE.IUniform> = {
-  uAlb: { value: null }, uNrm: { value: null }, uTile: { value: TILE }, uRooms: { value: null }, uSigns: { value: null }, uCNoise: { value: null }, uLow: { value: null }, uGrime: { value: null },
+  uAlb: { value: null }, uNrm: { value: null }, uTile: { value: TILE }, uRooms: { value: null }, uSigns: { value: null }, uCNoise: { value: null }, uLow: { value: null }, uGrime: { value: null }, /** Signed distance to the lawn edge, see LAWN. */ uEdge: { value: dot() }, /** Asphalt: r cracks, g patches, b stains; 16 m. */ uCrack: { value: dot() },
   uLod: { value: LOD }, uCam: { value: new THREE.Vector3() }, /** x interior daylight, y share of lit rooms, z street lamps, w wind phase */ uLife: { value: new THREE.Vector4(0.12, 0, 0, 0) }, uSeason: { value: new THREE.Vector4(1, 0, 0, 0) }, uWind: { value: new THREE.Vector3(1, 0, 0.3) },
+  /** Light thrown back by sunlit ground and houses, irradiance on a wall. */ uBounce: { value: new THREE.Vector3() }, /** Light of all street lamps, see LAMPS: r irradiance, g height of the ground below the lamp. */ uLamps: { value: dot() },
 };
 /** Noise is sampled under a private name, because the engine declares its own only for wet materials. */
 export function initShared() { if (!U.uCNoise.value) U.uCNoise.value = makeNoise(); }
 
+/** Large scale colour of the lawn: tone of the aerial photo, dry and clover patches. Shared by the ground and the blades. */
+export const LAWN = /* glsl */`
+const vec3 cLawnMean = vec3( 0.0858, 0.1110, 0.0330 );
+vec3 lawnTone( vec3 low, vec4 nz, vec4 n2, vec4 season ) {
+	float ll = dot( low, vec3( 0.25, 0.6, 0.15 ) ); vec3 t = low / max( ll, 0.02 ) * vec3( 0.95, 0.88, 1.10 );
+	vec3 c = mix( vec3( 1.0 ), t, 0.45 ) * clamp( 0.70 + ll * 2.4, 0.76, 1.16 ) * ( 0.68 + 0.26 * n2.r );
+	float dry = smoothstep( 0.50, 0.78, nz.g * 0.55 + n2.g * 0.50 ); c *= mix( vec3( 1.0 ), vec3( 1.48, 1.18, 1.20 ), clamp( dry * 0.75 + season.y * 0.4, 0.0, 1.0 ) );
+	float clover = smoothstep( 0.60, 0.70, n2.b * 0.62 + nz.b * 0.42 ) * ( 1.0 - dry ); return c * mix( vec3( 1.0 ), vec3( 0.66, 0.90, 0.95 ), clover * 0.8 );
+}
+`;
+/** Every street lamp lights the ground and the walls around it: one look-up instead of a light source per lamp. */
+export const LAMPS = /* glsl */`
+uniform sampler2D uLamps;
+vec3 lampLight( vec3 p, vec3 n, float on ) {
+	if ( on < 0.001 ) return vec3( 0.0 );
+	vec4 t = texture2D( uLamps, ( p.xz - vec2( -540.0, -520.0 ) ) / vec2( 1100.0, 1000.0 ) ); float h = p.y - ( t.g * 60.0 - 10.0 );
+	return vec3( 1.0, 0.72, 0.42 ) * t.r * t.r * on * smoothstep( 9.0, 4.0, h ) * smoothstep( -4.0, -2.0, h ) * ( 0.42 + 0.58 * n.y );
+}
+`;
 const VERT_PARS = /* glsl */`
 attribute vec4 _data;
 #ifdef CITY_INST
@@ -69,12 +93,13 @@ if ( vFade != 0.0 ) { float ign = fract( 52.9829189 * fract( dot( gl_FragCoord.x
 `;
 const FRAG_PARS = /* glsl */`
 precision highp sampler2DArray;
-uniform sampler2DArray uAlb, uNrm; uniform float uTile[ ${LAYERS.length} ]; uniform sampler2D uRooms, uSigns, uCNoise, uLow, uGrime;
+uniform sampler2DArray uAlb, uNrm; uniform float uTile[ ${LAYERS.length} ]; uniform sampler2D uRooms, uSigns, uCNoise, uLow, uGrime, uEdge, uCrack;
 uniform vec4 uLod, uLife, uSeason; uniform vec3 uCam;
 flat varying vec4 vD; flat varying vec4 vI; varying vec2 vUm; varying vec3 vL; varying vec3 vLV; varying vec3 vCW; varying vec3 vCN; flat varying vec3 vAcc; flat varying float vFade;
-float cHash( float n ) { return fract( sin( n * 127.1 + 3.7 ) * 43758.5453 ); }
+uniform vec3 uBounce;
+${LAMPS}float cHash( float n ) { return fract( sin( n * 127.1 + 3.7 ) * 43758.5453 ); }
 float cHash2( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
-vec3 cRoom; float cGlass; vec3 cN; float cRough, cMetal, cAo; bool cFlatN; vec2 cSlope; vec3 cEmit;
+vec3 cRoom; float cGlass; vec3 cN; float cRough, cMetal, cAo; bool cFlatN; vec2 cSlope; vec3 cEmit; float cSoft = 0.0;
 // Room behind a window: box 3.4 x 2.5 x 4.5 m, picture taken 3 m in front of the window plane.
 vec3 roomAt( vec2 p, vec3 d, float seed, float px ) {
 	d.z = min( d.z, -0.02 ); vec2 hs = vec2( 1.7, 1.25 ); vec2 q = vec2( clamp( p.x, -1.69, 1.69 ), clamp( p.y - 1.25, -1.24, 1.24 ) );
@@ -93,16 +118,37 @@ vec3 windowView( vec2 p, vec3 d, float seed, float px ) {
 	float fold = 0.62 + 0.38 * sin( q.x * 46.0 + 3.0 * sin( q.x * 9.0 + seed * 40.0 ) ), soft = smoothstep( 0.012, 0.05, px ); fold = mix( fold, 0.7, soft );
 	vec3 cc = mix( vec3( 0.80, 0.78, 0.72 ), cHash( seed * 43.0 ) < 0.5 ? vec3( 0.62, 0.52, 0.38 ) : vec3( 0.42, 0.46, 0.50 ), step( 0.55, cHash( seed * 47.0 ) ) );
 	float drape = step( e, w ); c = mix( c, cc * fold * ( vec3( uLife.x ) * 1.5 + warm * on * 0.05 ), drape );
-	float net = step( 0.62, cHash( seed * 53.0 ) ) * ( 1.0 - drape ) * 0.62; c = mix( c, vec3( 0.86, 0.86, 0.84 ) * ( 0.6 + 0.4 * fold ) * ( vec3( uLife.x ) * 1.9 + warm * on * 0.058 ), net );
+	float net = step( 0.62, cHash( seed * 53.0 ) ) * ( 1.0 - drape ) * 0.62; c = mix( c, vec3( 0.86, 0.86, 0.84 ) * ( 0.6 + 0.4 * fold ) * ( vec3( uLife.x ) * 1.5 + warm * on * 0.058 ), net );
 	return c;
 }
-vec4 cNrm; 
-void sampleLayer( float l, vec2 uv, out vec3 a, out vec3 n, out vec2 ra ) {
+// Shop behind a window: sales room 6.4 m deep, shelves with goods along the walls, a counter, strips of light under the ceiling. Open by day, one strip stays on at night.
+vec3 shopView( vec2 p, vec3 d, float seed, float px ) {
+	d.z = min( d.z, -0.02 ); vec3 o = vec3( p.x, p.y, 0.0 ), lo = vec3( -3.3, 0.0, -6.4 ), hi = vec3( 3.3, 2.72, 0.0 ); vec3 iv = 1.0 / vec3( abs( d.x ) < 1e-4 ? 1e-4 : d.x, abs( d.y ) < 1e-4 ? 1e-4 : d.y, d.z ), t3 = max( ( lo - o ) * iv, ( hi - o ) * iv );
+	float t = min( t3.x, min( t3.y, t3.z ) ); vec3 h = o + d * t, c; float det = smoothstep( 0.05, 0.012, px );
+	float tc = ( -2.5 - o.z ) * iv.z; vec3 hc = o + d * tc; bool counter = tc > 0.0 && tc < t && hc.y < 0.98 && hc.x * ( seed < 0.5 ? 1.0 : -1.0 ) > -0.4; // counter across part of the room
+	if ( counter ) { h = hc; c = hc.y > 0.92 ? vec3( 0.55, 0.53, 0.50 ) : vec3( 0.30, 0.21, 0.13 ) * ( 0.85 + 0.15 * step( 0.03, fract( hc.x / 0.6 ) ) ); }
+	else if ( t == t3.y ) { c = h.y > 1.0 ? vec3( 0.62 ) : vec3( 0.26, 0.24, 0.21 ) * ( 0.9 + 0.1 * step( 0.02, fract( h.x / 0.6 ) ) * step( 0.02, fract( h.z / 0.6 ) ) ); }
+	else {
+		vec2 w = t == t3.z ? h.xy : h.zy; w.x += seed * 7.0; float row = floor( w.y / 0.38 ), fy = fract( w.y / 0.38 ) * 0.38; c = vec3( 0.48, 0.46, 0.42 );
+		if ( w.y < 2.05 ) { float cw = 0.10 + 0.10 * cHash( row + seed * 19.0 ), id = floor( w.x / cw ), r0 = cHash2( vec2( id, row + seed * 31.0 ) ), top = 0.16 + 0.15 * r0;
+			vec3 g = mix( vec3( 0.46, 0.34, 0.20 ), vec3( 0.20 + 0.5 * cHash( r0 * 91.0 ), 0.20 + 0.3 * cHash( r0 * 57.0 ), 0.14 + 0.3 * cHash( r0 * 33.0 ) ), step( 0.45, r0 ) );
+			vec3 sh = fy < 0.03 ? vec3( 0.60, 0.57, 0.52 ) : fy < top && abs( fract( w.x / cw ) - 0.5 ) < 0.44 ? g : vec3( 0.10, 0.09, 0.08 ); c = mix( vec3( 0.25, 0.22, 0.19 ), sh, det ); }
+	}
+	float lit = max( smoothstep( 0.02, 0.06, uLife.x ) , 0.16 * uLife.y ); vec3 r = c * ( vec3( uLife.x ) * 1.9 * exp( h.z * 0.2 ) + vec3( 1.0, 0.86, 0.68 ) * lit * mix( 0.055, 0.22, step( 0.5, lit ) ) * ( 0.7 + 0.3 * h.y / 2.7 ) );
+	if ( t == t3.y && h.y > 1.0 && ! counter ) { float s = smoothstep( 0.10, 0.07, abs( abs( h.x ) - 1.5 ) ) * step( 0.25, fract( h.z / 1.6 ) ); r += vec3( 1.0, 0.90, 0.76 ) * s * lit * 0.5; }
+	return r;
+}
+vec4 cNrm;
+${LAWN}void sampleLayer( float l, vec2 uv, out vec3 a, out vec3 n, out vec2 ra ) {
 	vec2 u = uv * vec2( 1.0, -1.0 ) / uTile[ int( l ) ]; a = texture( uAlb, vec3( u, l ) ).rgb; vec4 s = texture( uNrm, vec3( u, l ) ); n.xy = s.xy * 2.0 - 1.0; n.z = sqrt( max( 0.02, 1.0 - dot( n.xy, n.xy ) ) ); ra = s.zw;
+}
+void cGround( float l, vec2 uv, out vec3 a, out vec3 n, out vec2 ra ) { // layer chosen per pixel: gradients of the world position keep the seams clean
+	vec2 u = uv * vec2( 1.0, -1.0 ) / uTile[ int( l ) ]; vec2 dx = dFdx( uv ) * vec2( 1.0, -1.0 ) / uTile[ int( l ) ], dy = dFdy( uv ) * vec2( 1.0, -1.0 ) / uTile[ int( l ) ];
+	a = textureGrad( uAlb, vec3( u, l ), dx, dy ).rgb; vec4 s = textureGrad( uNrm, vec3( u, l ), dx, dy ); n.xy = s.xy * 2.0 - 1.0; n.z = sqrt( max( 0.02, 1.0 - dot( n.xy, n.xy ) ) ); ra = s.zw;
 }
 // Breaks up the repetition of ground textures: two shifted copies, chosen by low frequency noise (after I. Quilez).
 void sampleFree( float l, vec2 uv, out vec3 a, out vec3 n, out vec2 ra ) {
-	vec2 u = uv * vec2( 1.0, -1.0 ) / uTile[ int( l ) ], dx = dFdx( u ), dy = dFdy( u ); float k = texture2D( uCNoise, uv * 0.011 ).r * 8.0, i = floor( k ), f = fract( k );
+	vec2 k0 = vec2( 1.0, -1.0 ) / uTile[ int( l ) ], u = uv * k0, dx = dFdx( uv ) * k0, dy = dFdy( uv ) * k0; float k = texture2D( uCNoise, uv * 0.011 ).r * 8.0, i = floor( k ), f = fract( k );
 	vec2 oa = sin( vec2( 3.0, 7.0 ) * i ), ob = sin( vec2( 3.0, 7.0 ) * ( i + 1.0 ) ); vec3 c1 = textureGrad( uAlb, vec3( u + oa, l ), dx, dy ).rgb, c2 = textureGrad( uAlb, vec3( u + ob, l ), dx, dy ).rgb;
 	float w = smoothstep( 0.2, 0.8, f - 0.15 * ( c1.g - c2.g ) * 3.0 ); vec4 s = mix( textureGrad( uNrm, vec3( u + oa, l ), dx, dy ), textureGrad( uNrm, vec3( u + ob, l ), dx, dy ), w );
 	a = mix( c1, c2, w ); n.xy = s.xy * 2.0 - 1.0; n.z = sqrt( max( 0.02, 1.0 - dot( n.xy, n.xy ) ) ); ra = s.zw;
@@ -148,7 +194,9 @@ if ( kind > 19.5 ) {
 } else
 `;
 const FRAG_MAP = /* glsl */`
+#ifdef CITY_INST
 ${FADE}
+#endif
 vec3 alb, nT; vec2 ra; float layer = vD.x, kind = vD.y; cGlass = 0.0; cMetal = 0.0; cEmit = vec3( 0.0 ); cAo = vColor.a; cRoom = vec3( 0.0 );
 float cPx = length( fwidth( vCW ) ) * 0.7;
 #ifdef CITY_GROUND
@@ -156,26 +204,37 @@ float cPx = length( fwidth( vCW ) ) * 0.7;
 	float dist = length( vCW - uCam ); vec2 g = vCW.xz;
 	if ( kind > 10.5 ) { alb = vColor.rgb; nT = vec3( ( texture2D( uCNoise, g * 0.3 + uLife.w * 0.02 ).rg - 0.5 ) * 0.10, 1.0 ); ra = vec2( 0.05, 1.0 ); }
 	else {
-		sampleFree( layer, g, alb, nT, ra );
-		bool lawn = layer == 15.0, asph = layer == 8.0 || layer == 9.0;
-		vec4 nz = texture2D( uCNoise, g * 0.007 ), n2 = texture2D( uCNoise, g * 0.061 ), n3 = texture2D( uCNoise, g * 0.53 ); alb *= vColor.rgb;
+		vec4 nz = texture2D( uCNoise, g * 0.007 ), n2 = texture2D( uCNoise, g * 0.061 ), n3 = texture2D( uCNoise, g * 0.53 );
 		vec2 cu = ( g - vec2( -540.0, -520.0 ) ) / vec2( 1100.0, 1000.0 ); vec3 gr = texture2D( uGrime, cu ).rgb, low = texture2D( uLow, cu ).rgb;
-		float ll = dot( low, vec3( 0.25, 0.6, 0.15 ) );
-		if ( lawn ) {
-			// colour of the real lawn from the aerial photo, lightness kept plausible
-			vec3 t = low / max( ll, 0.02 ); alb = mix( alb, alb * mix( vec3( 1.0 ), t * vec3( 0.92, 0.84, 1.05 ), 0.6 ), 0.8 ) * clamp( 0.62 + ll * 3.6, 0.72, 1.28 );
-			alb *= 0.80 + 0.4 * n2.r; alb = mix( alb, alb * vec3( 1.35, 1.13, 0.72 ), smoothstep( 0.62, 0.95, nz.g ) * 0.55 + uSeason.y * 0.35 ); alb = mix( alb, vec3( 0.055, 0.042, 0.028 ) * ( 0.7 + 0.6 * n3.g ), smoothstep( 0.72, 0.95, gr.b * ( 0.55 + 0.5 * n2.g ) ) * 0.55 );
-			// mower tracks, clover patches, thin worn places; overall less yellow and darker than the texture
-			float nd = nz.b * 6.28, tr = dot( g, vec2( cos( nd * 0.25 + 0.3 ), sin( nd * 0.25 + 0.3 ) ) ) / 1.1, st = smoothstep( -0.25, 0.25, sin( tr * 3.14159 ) ); alb *= 1.0 + 0.075 * ( st - 0.5 ) * smoothstep( 0.05, 0.6, 1.0 - fwidth( tr ) );
-			float cl = smoothstep( 0.60, 0.72, n2.g * 0.7 + n3.r * 0.35 ); alb = mix( alb, alb * vec3( 0.72, 0.90, 0.86 ), cl * 0.55 ); alb = mix( alb, vec3( 0.095, 0.080, 0.050 ), smoothstep( 0.76, 0.90, n2.b * 0.62 + n3.b * 0.38 ) * 0.42 );
-			alb = mix( vec3( dot( alb, vec3( 0.3, 0.6, 0.1 ) ) ), alb, 0.84 ) * vec3( 0.90, 0.87, 0.94 ) * 0.76;
-			alb *= mix( 0.80, 1.0, smoothstep( 6.0, 32.0, dist ) ); ra.x = 0.9;
-		} else if ( asph ) {
-			float m = clamp( 0.66 + ll * 1.9, 0.78, 1.22 ); alb *= m; alb *= 0.84 + 0.32 * n2.r; alb = mix( alb, alb * vec3( 0.80, 0.81, 0.84 ), gr.r * 0.8 * ( 0.6 + 0.4 * n2.b ) ); ra.x = mix( ra.x, ra.x - 0.17, gr.r );
-			alb = mix( alb, alb * vec3( 0.66, 0.63, 0.58 ), gr.g * ( 0.35 + 0.65 * n2.g ) * 0.8 ); // gutter dirt
-			alb *= 1.0 - 0.45 * smoothstep( 0.80, 0.90, n3.r * 0.55 + n2.b * 0.5 ) * 0.6; // oil and chewing gum
-			alb = mix( alb, vec3( 0.10, 0.075, 0.045 ), smoothstep( 0.66, 0.8, n3.g ) * gr.b * ( 0.25 + 0.5 * uSeason.z ) * 0.5 );
-		} else { alb *= clamp( 0.7 + ll * 1.5, 0.8, 1.2 ) * ( 0.84 + 0.32 * n2.r ); alb = mix( alb, alb * vec3( 0.66, 0.66, 0.55 ), gr.g * ( 0.4 + 0.6 * n2.g ) * 0.8 ); }
+		float ed = ( texture2D( uEdge, cu ).r - 0.50196 ) * 5.1, fine = smoothstep( 45.0, 15.0, dist ); // metres inside the lawn
+		float l = layer, rag = ( n3.g - 0.5 ) * 0.55 + ( n2.b - 0.5 ) * 0.25; bool lawn = layer == 15.0 || ( layer == 16.0 && ed > -0.4 ), asph = layer == 8.0 || layer == 9.0; float grow = lawn ? smoothstep( -0.04, 0.10, ed + rag * 0.55 ) : 0.0;
+		if ( lawn ) l = grow < 0.5 ? 25.0 : smoothstep( 0.46, 0.54, nz.r * 0.5 + n2.g * 0.5 + ( n3.r - 0.5 ) * 0.22 ) > 0.5 ? 24.0 : 15.0; else if ( layer == 16.0 && gr.b > 0.35 + 0.3 * n2.r ) l = 25.0;
+		#ifdef CITY_LITE
+			cGround( l, g, alb, nT, ra );
+		#else
+			sampleFree( l, g, alb, nT, ra );
+		#endif
+		alb *= vColor.rgb; float ll = dot( low, vec3( 0.25, 0.6, 0.15 ) );
+		if ( lawn && grow >= 0.5 ) {
+			if ( l > 23.5 ) alb *= vec3( 0.90, 0.95, 0.82 ); alb *= lawnTone( low, nz, n2, uSeason ); alb *= 0.74 + 0.52 * n3.b; alb *= mix( 1.0, 0.72, smoothstep( 0.80, 0.50, grow ) ); // shaded, worn rim
+			alb = mix( alb, alb * vec3( 0.74, 0.80, 0.72 ), gr.b * 0.5 ); // thinner and darker under trees
+			alb = mix( alb, vec3( 1.12, 1.0, 0.80 ) * dot( alb, vec3( 0.25, 0.65, 0.10 ) ), 0.18 ); // mown summer lawn is olive rather than bright green
+			ra.x = 0.9; cSoft = 1.0;
+		} else if ( l == 25.0 || l == 16.0 ) { cSoft = 0.7; alb *= 0.80 + 0.45 * n2.r; alb = mix( alb, vec3( 0.050, 0.070, 0.022 ) * ( 0.7 + 0.6 * n3.r ), smoothstep( 0.56, 0.70, n3.g * 0.5 + n2.g * 0.5 ) * 0.65 ); ra.x = 0.95; }
+		else {
+			vec4 ck = texture2D( uCrack, g * 0.0625 + n2.rg * 0.01 );
+			if ( asph ) {
+				alb *= layer == 9.0 ? vec3( 1.26, 1.25, 1.22 ) : vec3( 1.18, 1.16, 1.12 ); alb *= clamp( 0.76 + ll * 1.3, 0.86, 1.16 ) * ( 0.88 + 0.24 * n2.r );
+				alb *= mix( 1.0, 0.60 + 0.80 * ck.g, 0.45 ); // laid and repaired at different times
+				float cr = ck.r * ck.r * smoothstep( 0.46, 0.68, nz.b * 0.6 + n2.r * 0.5 ); alb *= 1.0 - 0.36 * cr; ra.x = mix( ra.x, 0.55, cr * 0.6 );
+				alb *= 1.0 - 0.20 * gr.r * ( 0.5 + 0.5 * n2.b ); ra.x -= 0.12 * gr.r; alb *= 1.0 - 0.30 * ck.b * smoothstep( 0.45, 0.65, n2.b );
+			} else alb *= clamp( 0.78 + ll * 1.2, 0.86, 1.14 ) * ( 0.86 + 0.28 * n2.r );
+			// dirt, moss and growth along kerbs, walls and lawn
+			float rim = smoothstep( -0.42, -0.02, ed + rag * 0.5 ), side = max( gr.g * ( 0.30 + 0.90 * n2.g ), rim * ( asph ? 0.45 : 0.85 ) ), jt = clamp( ( 1.0 - ra.y ) * 1.6, 0.0, 1.0 ); vec3 moss = mix( vec3( 0.070, 0.058, 0.040 ), vec3( 0.050, 0.068, 0.022 ), smoothstep( 0.40, 0.60, n2.g * 0.5 + n3.r * 0.5 ) );
+			alb = mix( alb, moss * ( 0.7 + 0.6 * n3.b ), clamp( side * ( 0.35 + 0.65 * smoothstep( 0.35, 0.65, n3.r ) ) * ( asph ? 0.75 : 0.45 + jt ), 0.0, 0.9 ) );
+			alb = mix( alb, vec3( 0.10, 0.075, 0.045 ), smoothstep( 0.66, 0.8, n3.g ) * gr.b * ( 0.25 + 0.5 * uSeason.z ) * 0.5 ); // fallen leaves
+			float tuft = smoothstep( -0.10, -0.03, ed + rag * 0.5 ) * step( ed, 0.3 ); alb = mix( alb, cLawnMean * ( 0.55 + 0.7 * n3.b ), tuft * ( asph ? 0.25 : 0.9 ) ); ra.x = mix( ra.x, 0.92, max( side, tuft ) );
+		}
 		// Far away the lawn and the roads take the plain photo colour.
 		cAo = 1.0;
 	}
@@ -189,7 +248,7 @@ float cPx = length( fwidth( vCW ) ) * 0.7;
 	${FACADE}
 	if ( kind > 0.5 && kind < 1.5 ) { // room behind glass
 		cGlass = 1.0; alb = vec3( 0.004 ); ra = vec2( 0.045, 1.0 ); float w = cHash( vI.x * 13.0 + vD.w );
-		nT = vec3( ( w - 0.5 ) * 0.014, ( cHash( w ) - 0.5 ) * 0.014, 1.0 ); cEmit = windowView( vL.xy, vLV / max( 1e-3, length( vLV ) ), vI.x, cPx );
+		nT = vec3( ( w - 0.5 ) * 0.014, ( cHash( w ) - 0.5 ) * 0.014, 1.0 ); vec3 rd = vLV / max( 1e-3, length( vLV ) ); cEmit = vD.w > 13.5 && vD.w < 23.5 && ( vD.w < 15.5 || vD.w > 16.5 ) && vD.w != 21.0 && vD.w != 23.0 && vD.w != 15.0 ? shopView( vL.xy, rd, vI.x, cPx ) : windowView( vL.xy, rd, vI.x, cPx );
 		if ( vD.z > 0.5 ) { // far level: frame drawn instead of modelled
 			float m = abs( fract( vL.x / 1.1 ) - 0.5 ) * 1.1; if ( m > 0.50 ) { cGlass = 0.0; alb = vec3( 0.55 ); cEmit = vec3( 0.0 ); ra.x = 0.5; }
 			float r = cHash( vI.x * 91.0 + vD.w * 1.7 ); if ( vL.y > 2.25 - 1.4 * ( r < 0.42 ? 0.04 : r < 0.66 ? 0.4 : r < 0.82 ? 0.72 : 1.0 ) ) { cGlass = 0.0; alb = vec3( 0.50, 0.49, 0.45 ); cEmit = vec3( 0.0 ); ra.x = 0.6; } }
@@ -217,11 +276,11 @@ float cPx = length( fwidth( vCW ) ) * 0.7;
 			u += vec2( cHash( vI.x * 5.0 ), cHash( vI.x * 9.0 ) ) * 3.0 * step( 0.5, vD.z );
 		#endif
 		sampleLayer( layer, u, alb, nT, ra ); alb *= vColor.rgb; if ( kind > 4.5 && kind < 5.5 ) alb *= vAcc; if ( layer == 5.0 ) cMetal = 0.9;
-		if ( layer < 4.0 ) { // weathering of mineral walls: clouds of tone, rain streaks, moss at the foot and on ledges
+		if ( layer < 4.0 ) { float wth = layer > 2.5 ? 0.22 : 1.0; if ( layer > 2.5 ) alb *= vec3( 1.10, 1.085, 1.05 ); // smooth painted panels stay clean and light; weathering of mineral walls: clouds of tone, rain streaks, moss at the foot and on ledges
 			vec3 N = normalize( vCN ); float hz = abs( N.x ) > abs( N.z ) ? vCW.z : vCW.x; vec4 a = texture2D( uCNoise, vec2( hz, vCW.y ) * 0.023 ), b = texture2D( uCNoise, vec2( hz * 0.83, vCW.y * 0.035 ) ), c = texture2D( uCNoise, vec2( hz * 0.21 + 0.3, vCW.y * 0.017 ) );
-			float side = 1.0 - abs( N.y ), streak = smoothstep( 0.56, 0.95, b.g * 0.62 + c.r * 0.5 ) * side; alb *= 0.86 + 0.28 * a.r; alb = mix( alb, alb * vec3( 0.56, 0.54, 0.49 ), streak * 0.62 );
-			alb = mix( alb, alb * vec3( 1.10, 1.08, 1.02 ), smoothstep( 0.66, 0.98, c.g * 0.6 + b.b * 0.5 ) * side * 0.7 ); alb = mix( alb, alb * vec3( 0.55, 0.57, 0.45 ), smoothstep( 0.4, 1.0, N.y ) * ( 0.35 + 0.5 * a.g ) );
-			float north = smoothstep( 0.2, 1.0, - N.z ); alb = mix( alb, alb * vec3( 0.80, 0.84, 0.74 ), north * smoothstep( 0.5, 0.9, a.g ) * 0.6 );
+			float side = 1.0 - abs( N.y ), streak = smoothstep( 0.56, 0.95, b.g * 0.62 + c.r * 0.5 ) * side; alb *= mix( 1.0, 0.86 + 0.28 * a.r, wth ); alb = mix( alb, alb * vec3( 0.56, 0.54, 0.49 ), streak * 0.3 * wth );
+			alb = mix( alb, alb * vec3( 1.10, 1.08, 1.02 ), smoothstep( 0.66, 0.98, c.g * 0.6 + b.b * 0.5 ) * side * 0.7 * wth ); alb = mix( alb, alb * vec3( 0.55, 0.57, 0.45 ), smoothstep( 0.4, 1.0, N.y ) * ( 0.35 + 0.5 * a.g ) );
+			float north = smoothstep( 0.2, 1.0, - N.z ); alb = mix( alb, alb * vec3( 0.80, 0.84, 0.74 ), north * smoothstep( 0.5, 0.9, a.g ) * 0.6 * wth );
 		}
 	}
 }
@@ -237,6 +296,13 @@ const FRAG_NRM = /* glsl */`
 #endif
 `;
 const FRAG_REFL = /* glsl */`
+{ // open shade: the sky alone would make walls blue-grey; sunlit lawns, paths and opposite houses throw warm light back, and the eye adapts to the rest
+	vec3 wn = ( vec4( normal, 0.0 ) * viewMatrix ).xyz;
+	#ifndef CITY_GROUND
+		float il = dot( irradiance, vec3( 0.2126, 0.7152, 0.0722 ) ); irradiance = mix( irradiance, vec3( 1.025, 1.0, 0.95 ) * il, 0.7 ) + uBounce * ( 0.78 - 0.5 * wn.y - 0.28 * wn.y * wn.y ) * bernIn.a;
+	#endif
+	irradiance += lampLight( vCW, wn, uLife.z ) * bernIn.a;
+}
 if ( cGlass > 0.5 ) { // windows mirror the opposite houses and trees, which the sky probe does not know
 	vec3 rd = ( vec4( reflect( - geometryViewDir, normal ), 0.0 ) * viewMatrix ).xyz; float az = atan( rd.x, rd.z ), n = texture2D( uCNoise, vec2( az * 0.9 + vCW.x * 0.004, vCW.z * 0.004 ) ).g, hb = step( 0.55, texture2D( uCNoise, vec2( az * 0.35 + vCW.z * 0.002, 0.37 ) ).r );
 	float sky = mix( 0.10 + 0.16 * n, 0.30, hb ) - vCW.y * 0.006, m = smoothstep( sky + 0.02, sky - 0.02, rd.y ); radiance = mix( radiance, radiance * mix( vec3( 0.20, 0.23, 0.15 ), vec3( 0.42, 0.41, 0.38 ), hb ) * ( 0.7 + 0.6 * n ), m );
@@ -245,7 +311,7 @@ if ( cGlass > 0.5 ) { // windows mirror the opposite houses and trees, which the
 export interface CityOpts { inst?: boolean; ground?: boolean; decal?: boolean }
 export function cityMaterial(o: CityOpts): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
-  m.defines = { STANDARD: '', ...(o.inst ? { CITY_INST: 1 } : {}), ...(o.ground ? { CITY_GROUND: 1, BERN_SOIL: '( layer > 14.5 && layer < 16.5 ? 1.0 : layer > 12.5 && layer < 14.5 ? 0.7 : 0.0 )' } : {}), ...(o.decal ? { CITY_DECAL: 1 } : {}) };
+  m.defines = { STANDARD: '', ...(o.inst ? { CITY_INST: 1 } : {}), ...(o.ground ? { CITY_GROUND: 1, BERN_SOIL: '( cSoft > 0.5 ? 1.0 : layer > 12.5 && layer < 14.5 ? 0.7 : 0.0 )' } : {}), ...(o.decal ? { CITY_DECAL: 1 } : {}), ...(ground.lite ? { CITY_LITE: 1 } : {}) };
   if (o.decal) { m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -4; }
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
@@ -253,10 +319,10 @@ export function cityMaterial(o: CityOpts): THREE.MeshStandardMaterial {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + (hasUv ? '#ifndef USE_UV\n\t\n#endif\n' : '') + VERT_PARS).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + MOVE).replace('#include <project_vertex>', VERT + '#include <project_vertex>');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_PARS).replace('#include <map_fragment>', FRAG_MAP).replace('#include <color_fragment>', '')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = cRough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = cMetal;').replace('#include <normal_fragment_maps>', FRAG_NRM)
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += cEmit * ( 1.0 - 0.1 * cGlass );').replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif ( cGlass > 0.5 ) { material.specularColor = vec3( 0.085 ); material.specularColorBlended = vec3( 0.085 ); }')
-      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + FRAG_REFL).replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= cAo; reflectedLight.indirectSpecular *= cGlass > 0.5 ? 1.0 : cAo * cAo; reflectedLight.directDiffuse *= mix( 1.0, cAo, 0.35 );');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += cEmit * ( 1.0 - 0.1 * cGlass );').replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif ( cGlass > 0.5 ) { material.specularColor = vec3( 0.085 ); material.specularColorBlended = vec3( 0.085 ); }\nmaterial.specularF90 *= 1.0 - 0.92 * cSoft; material.specularColor *= 1.0 - 0.7 * cSoft; material.specularColorBlended *= 1.0 - 0.7 * cSoft; // turf does not shine against the light')
+      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + FRAG_REFL).replace('#include <aomap_fragment>', (o.ground ? 'reflectedLight.indirectDiffuse *= vec3( 1.10, 1.0, 0.84 ); ' : '') + 'reflectedLight.indirectDiffuse *= cAo; reflectedLight.indirectSpecular *= cGlass > 0.5 ? 1.0 : cAo * cAo; reflectedLight.directDiffuse *= mix( 1.0, cAo, 0.35 );');
   };
-  m.customProgramCacheKey = () => 'city' + JSON.stringify(o);
+  m.customProgramCacheKey = () => 'city' + ground.lite + JSON.stringify(o);
   return m;
 }
 /** Shadow pass with the same moving parts. */

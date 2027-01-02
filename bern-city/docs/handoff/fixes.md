@@ -3,7 +3,7 @@ Nacharbeit nach der unabhängigen Durchsicht. Kein neues System, sondern Korrekt
 
 ## Behoben
 - **Spiegel**: Bild stimmt mit der Umgebung überein (`src/vehicle/mirror.ts`), angesehen mit `performance` und `balanced`.
-- **Bäume, Sträucher**: Blätter und Kronen neu erzeugt (`tools/city/leaves.py`, `trees.py`; `src/world/vegetation.ts`, `lod.ts`, `glsl.ts`).
+- **Bäume, Sträucher**: Blätter und Kronen neu erzeugt (`tools/city/trees.py`, früher auch `leaves.py`, jetzt `foliage.py`; `src/world/vegetation.ts`, `lod.ts`, `glsl.ts`).
 - **Spielplatz, Dächer, Bodenränder**: `tools/city/playground.py`, `roofs.py`, `ground.py`; offene Fugen am Liftturm geschlossen (`buildings.py`).
 - **Figuren**: Gesichter, Haare, Kleidung (`tools/character/{people,skin,hair,anim}.py`), ruhende Lider, neue Ruhehaltung. Fehler in `src/character/rig.ts`: Der Rahmen der Hand war gespiegelt, Finger bogen sich nach hinten. Neu `thumbOnRim()` für das Lenkrad.
 - **Autos**: Reifen, Scheiben, Schrauben und Achsen waren nach innen gedreht (`tools/vehicle/prims.py`, `car.py`, `bigveh.py`); Lack geglättet (`pack.mjs`, `smoothNormals`).

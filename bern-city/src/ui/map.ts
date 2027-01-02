@@ -1,6 +1,7 @@
 // Minimap and large map, painted once from public/world JSON into an off-screen sheet and then only transformed.
 import * as THREE from 'three';
 import type { IAssets } from '../core/types';
+import { Slices } from '../core/perf';
 
 interface Poly { kind: string; ring: [number, number][]; holes?: [number, number][][] }
 interface Bld { ring: [number, number][]; holes?: [number, number][][]; core?: boolean; kind?: string }
@@ -10,24 +11,32 @@ const COL: Record<string, string> = { asphalt: '#565b60', sidewalk: '#74787b', c
 
 export class CityMap {
   /** World rectangle covered by the sheet. */
-  private x0 = -560; private z0 = -540; private s = 1.8; private sheet = document.createElement('canvas'); ready = false; private roads: Roads['roads'] = [];
+  private x0 = -560; private z0 = -540; private s = 1.8; private sheet = document.createElement('canvas'); ready = false; private roads: Roads['roads'] = []; private started = false;
   /** Navigation route in world coordinates. */
-  route: number[][] | null = null;
+  get route() { return this.way; } set route(r: number[][] | null) { this.way = r; this.version++; } private way: number[][] | null = null;
+  /** Increases when the sheet or the route changes. */ version = 0;
   markers = new Map<string, { x: number; z: number; color: string }>();
   async load(assets: IAssets) {
-    const c = this.sheet; c.width = 2050; c.height = 1880;
+    if (this.started) return; this.started = true; const lc = assets.json<Poly[] | { polygons: Poly[] }>('world/landcover.json'); lc.catch(() => {});
+    // Roads and houses first, the ground below them as soon as it has been downloaded.
+    await this.sheetOf(assets, null); await this.sheetOf(assets, await lc);
+  }
+  private async sheetOf(assets: IAssets, ground: Poly[] | { polygons: Poly[] } | null) {
+    // Painted on a second sheet in small portions while the game runs; the old one stays visible until the new one is finished.
+    const S = new Slices(4), c = document.createElement('canvas'); c.width = 2050; c.height = 1880;
     const g = c.getContext('2d')!; g.fillStyle = '#39423a'; g.fillRect(0, 0, c.width, c.height); g.scale(this.s, this.s); g.translate(-this.x0, -this.z0);
     const path = (ring: number[][], holes?: number[][][]) => { g.beginPath(); for (const r of [ring, ...(holes ?? [])]) { r.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); } };
-    const [lc, rd, bl] = await Promise.allSettled([assets.json<Poly[] | { polygons: Poly[] }>('world/landcover.json'), assets.json<Roads>('world/roads.json'), assets.json<Bld[]>('world/buildings.json')]);
-    if (lc.status === 'fulfilled') for (const p of Array.isArray(lc.value) ? lc.value : lc.value.polygons ?? []) { g.fillStyle = COL[p.kind] ?? '#4a4f4c'; path(p.ring, p.holes); g.fill('evenodd'); }
+    const [rd, bl] = await Promise.allSettled([assets.json<Roads>('world/roads.json'), assets.json<Bld[]>('world/buildings.json')]);
+    if (ground) for (const p of Array.isArray(ground) ? ground : ground.polygons ?? []) { if (S.due) await S.rest(); g.fillStyle = COL[p.kind] ?? '#4a4f4c'; path(p.ring, p.holes); g.fill('evenodd'); }
     if (rd.status === 'fulfilled') {
       this.roads = rd.value.roads; g.lineCap = g.lineJoin = 'round';
       const line = (pts: number[][], w: number, col: string) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p[0], p[2]) : g.moveTo(p[0], p[2]))); g.stroke(); };
-      for (const r of this.roads) if (!r.tunnel) line(r.pts, Math.max(1.6, r.width), /foot|path|steps|cycle|pedes/.test(r.class) ? '#8b8f90' : '#a9adae');
+      for (const r of this.roads) if (!r.tunnel) { if (S.due) await S.rest(); line(r.pts, Math.max(1.6, r.width), /foot|path|steps|cycle|pedes/.test(r.class) ? '#8b8f90' : '#a9adae'); }
       for (const t of rd.value.tram ?? []) line(t.pts, 1.3, '#c65a48');
     }
-    if (bl.status === 'fulfilled') for (const b of bl.value) { path(b.ring, b.holes); g.fillStyle = b.core ? '#d9d5cb' : '#b3b0a8'; g.fill('evenodd'); g.strokeStyle = '#0003'; g.lineWidth = 0.5; g.stroke(); }
-    this.ready = [lc, rd, bl].some((r) => r.status === 'fulfilled');
+    if (bl.status === 'fulfilled') for (const b of bl.value) { if (S.due) await S.rest(); path(b.ring, b.holes); g.fillStyle = b.core ? '#d9d5cb' : '#b3b0a8'; g.fill('evenodd'); g.strokeStyle = '#0003'; g.lineWidth = 0.5; g.stroke(); }
+    this.sheet.width = 0; this.sheet = c; this.version++; // frees the memory of the old sheet at once
+    this.ready = [rd, bl].some((r) => r.status === 'fulfilled');
   }
   /** Draws the sheet centred on a world point; `rot` radians turns the map (heading up). */
   draw(cv: HTMLCanvasElement, x: number, z: number, mPerPx: number, rot: number, me: { x: number; z: number; heading: number } | null, labels = false) {

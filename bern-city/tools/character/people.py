@@ -7,30 +7,32 @@ from body import ID, NAMES
 
 
 # ---------------------------------------------------------------------------------- hair styles
-def short_textured(top=.050, side=.013, n=2300, sweep=.35, width=.0105, up=.30, fringe=.0):
-    """Short scissor cut: cards lie in layers along the scalp, brushed forwards on top and down at the sides."""
+def short_textured(top=.046, side=.012, n=2300, sweep=.30, width=.0105, up=.13, fringe=.0, vol=.0):
+    """`vol` 0..1 lets the hair on top stand away from the head instead of lying on it. Short scissor cut: every card grows away from the whorl at the crown, so that one continuous flow covers top, sides and nape without a visible step."""
     def f(B, look, faces, npc):
-        H = (B.headtop - B.J[7][1]) / .115; S = BodySurface(B)
+        H = (B.headtop - B.J[7][1]) / .115; S = BodySurface(B); W = np.array([.010, .100, -.128]) * H
+        def top_(r): return sstep(.030 * H, .092 * H, r[:, 1] + .22 * np.clip(r[:, 2] + .085, -.06, .02))
         def length(r, rng):
-            t = sstep(.040 * H, .080 * H, r[:, 1]); fr = sstep(-.05, .0, r[:, 2]) * t
-            return (side * (1.35 - .5 * sstep(-.02, -.07, r[:, 1])) + (top - side) * t + fringe * fr) * rng.uniform(.8, 1.12, len(r))
+            t = top_(r); fr = sstep(-.05, .0, r[:, 2]) * t; crown = np.exp(-(np.linalg.norm(r - W, axis=1) / (.045 * H))**2)
+            return ((side * (1.35 - .45 * sstep(.0, -.065, r[:, 1])) + (top - side) * t**1.3) * (1 - .10 * crown) + fringe * fr) * rng.uniform(.82 - .30 * sstep(-.03, -.06, r[:, 1]), 1.10, len(r))
         def flow(r, n_, rng):
-            t = sstep(.045 * H, .085 * H, r[:, 1])[:, None]; w = np.exp(-(((r[:, 0] - .01) / .018)**2 + ((r[:, 2] + .135) / .02)**2)); a = np.arctan2(r[:, 2] + .135, r[:, 0] - .01)
-            topd = np.stack([.25 * r[:, 0] / .06 + sweep + 0 * r[:, 0], 0 * r[:, 0], 1 + 0 * r[:, 0]], 1) + np.stack([-np.sin(a), 0 * a, np.cos(a)], 1) * w[:, None]
-            sided = np.stack([0 * r[:, 0], -1 + 0 * r[:, 0], -.45 + .9 * sstep(-.09, -.06, r[:, 2])], 1)
-            return topd * t + sided * (1 - t) + .22 * np.stack([noise3(r, 55, 1), noise3(r, 55, 2), noise3(r, 55, 3)], 1) * (.3 + t) + rng.normal(0, .07, r.shape)
-        lift = lambda r, rng: np.clip(.10 + up * sstep(.05 * H, .09 * H, r[:, 1]) + .12 * sstep(-.03, .0, r[:, 2]) * sstep(.05 * H, .07 * H, r[:, 1]) + rng.normal(0, .05, len(r)), .05, .8)
+            v = r - W; d = np.linalg.norm(v, axis=1)[:, None]; near = np.exp(-(d / (.022 * H))**2); out = v / (d + .006) * (1 - near) + np.array([.35, 0, .95]) * near; t = top_(r)[:, None]; swirl = np.cross(n_, out) * np.exp(-d / (.040 * H)) * .9
+            fw = np.stack([sweep * sstep(-.10, .0, r[:, 2]), 0 * r[:, 0], .35 * sstep(-.11, -.02, r[:, 2])], 1) * t
+            down = np.stack([0 * r[:, 0], -1 + 0 * r[:, 0], -.30 * sstep(-.11, -.07, r[:, 2])], 1) * (1 - t)
+            return out + swirl + fw + down + .16 * np.stack([noise3(r, 45, 1), noise3(r, 45, 2), noise3(r, 45, 3)], 1) * (.4 + t) + rng.normal(0, .05, r.shape)
+        lift = lambda r, rng: np.clip(.07 + up * top_(r) + .16 * sstep(-.03, .0, r[:, 2]) * top_(r) + rng.normal(0, .035 + .05 * vol, len(r)), .03, .7)
         k = .42 if npc else 1
-        m = hair.grow(B, look, faces, dict(length=length, flow=flow, lift=lift, gravity=.10, seg=2 if npc else 3, curl=.035, roll=.10, tiles=5, taper=[1, 1.1, 1, .8], collideonly=.002), int(n * k), look.seed, width * (1.6 if npc else 1), collide=None)
-        c = hair.cap(B, look, faces, grow_out=lambda r: .0012 + .007 * sstep(.05 * H, .09 * H, r[:, 1]))
+        st = dict(length=length, flow=flow, lift=lift, gravity=.10, seg=2 if npc else 3, curl=.02, roll=.10, tiles=5, taper=[.9, 1.1, 1, .7], pull=lambda c, nn: -nn * (.30 - .27 * vol * top_(c)[:, None]), layers=.005, gap=.0015, rim=.10, wide=lambda r: 1 - .48 * sstep(-.025, -.06, r[:, 1]))
+        m = hair.grow(B, look, faces, st, int(n * k), look.seed, width * (1.9 if npc else 1), collide=S)
+        c = hair.cap(B, look, faces, grow_out=lambda r: .0010 + (.0012 if npc else .005 - .0035 * vol) * top_(r))
         # soft edge: fine single hairs in front of the hairline and along the nape, no blunt rim
         if npc: return [c, m]
-        ed = hair.grow(B, look, faces, dict(length=lambda r, rng: np.minimum(length(r, rng), .030) * rng.uniform(.45, .9, len(r)), flow=flow, lift=.08, gravity=.10, seg=2, curl=.05, roll=.25, thr=.12, tiles=7, taper=[.5, 1, .9, .4]), 1700, look.seed + 7, .0065)
+        ed = hair.grow(B, look, faces, dict(length=lambda r, rng: np.minimum(length(r, rng), .022) * rng.uniform(.45, .9, len(r)), flow=flow, lift=.06, gravity=.10, seg=2, curl=.03, roll=.20, thr=.12, tiles=7, taper=[.5, 1, .9, .4], rim=.10), 1700, look.seed + 7, .0065)
         return [c, m, ed]
     return f
 
 
-def cropped(length=.009, cap_out=.004, n=900, width=.012):
+def cropped(length=.009, cap_out=.0018, n=900, width=.012):
     """Very short or tightly curled hair: a dense cap with a soft fringe of short cards."""
     def f(B, look, faces, npc):
         L = lambda r, rng: length * rng.uniform(.7, 1.3, len(r)); flow = lambda r, n_, rng: np.array([0, -.6, -.3]) + rng.normal(0, .5, r.shape)
@@ -63,7 +65,7 @@ def bun(n=480, width=.018):
         S = BodySurface(B); e = (B.J[ID['eye_l']] + B.J[ID['eye_r']]) / 2; H = (B.headtop - e[1]) / .115; K = np.array([0, .045 * H, -.172 * H])
         flow = lambda r, n_, rng: unit(K - r) + rng.normal(0, .03, r.shape)
         L = lambda r, rng: np.clip(np.linalg.norm(K - r, axis=1) * .95, .02, .14)
-        m = hair.grow(B, look, faces, dict(length=L, flow=flow, lift=.05, seg=3 if npc else 5, curl=.01, roll=.08, tiles=3, layers=.004, gap=.003, pull=lambda c, n_: unit(K - c) * .6), int(n * (.6 if npc else 1)), look.seed, width * 1.3, collide=S)
+        m = hair.grow(B, look, faces, dict(length=L, flow=flow, lift=.05, seg=3 if npc else 5, curl=.01, roll=.08, tiles=3, layers=.004, gap=.003, pull=lambda c, n_: unit(K - c) * .6), int(n * (.6 if npc else 1)), look.seed + 3, width * 1.3, collide=S)
         a = np.linspace(0, 2 * np.pi, 15); t = np.linspace(0, np.pi, 9); A, T = np.meshgrid(a, t); R = .031 * H * (1 + .06 * np.sin(5 * A + 3 * T))
         V = np.stack([R * np.sin(T) * np.cos(A), R * np.sin(T) * np.sin(A) * 1.0, .78 * R * np.cos(T)], -1).reshape(-1, 3) + e + K + [0, 0, -.008]
         f_ = np.array([[i * 15 + j, i * 15 + j + 1, i * 15 + j + 16, i * 15 + j + 15] for i in range(8) for j in range(14)]); uv = np.stack([(.06 + .88 * ((A * 2 / np.pi) % 1)) / 8, .95 - .55 * np.abs(((T * 2 / np.pi) % 1) - .5) * 2], -1).reshape(-1, 2)
@@ -76,11 +78,11 @@ PLAYER = dict(
     id='player', npc=False,
     body=dict(gender=1.0, age=.545, muscle=.56, weight=.48, height=.5, proportions=.72, height_m=1.75,
               details={'head/head-oval': .25, 'nose/nose-scale-horiz-decr': .15, 'chin/chin-jaw-drop-decr': .15, 'mouth/mouth-scale-horiz-decr': .2}),
-    look=dict(tone=(.755, .585, .500), age=31, hair=(.235, .160, .105), beard=.55, iris=(.27, .36, .38), seed=4, hairline=dict(front=.60, temple=.013)),
-    hair=short_textured(),
+    look=dict(tone=(.755, .585, .500), age=31, hair=(.235, .160, .105), beard=.55, iris=(.27, .36, .38), seed=4, red=.55, hairline=dict(front=.60, temple=.013, burn=.018, nape=.070)),
+    hair=short_textured(top=.049, side=.014, up=.30, sweep=.34, n=2000, width=.0125, vol=1.), strands=2.2,
     shoe=dict(kind='sneaker'),
     leg=dict(cut={}, paint=lambda B, t: fabric.paint_jeans(B, t, (.165, .215, .30), .45)),
-    top=dict(cut=dict(hem=.925, open_y=1.33, collar=.042, collar_lean=.0, rib_gap=.010, sleeve=2.07, gap_arm=.016, gap_body=.015), paint=lambda B: fabric.paint_jacket(B, None, (.175, .215, .215), zip_y=1.33),
+    top=dict(cut=dict(hem=.925, open_y=1.33, collar=.040, collar_lean=.0, spread=.085, rib_gap=.010, sleeve=2.07, gap_arm=.016, gap_body=.015), paint=lambda B: fabric.paint_jacket(B, None, (.175, .215, .215), zip_y=1.33),
              under=dict(hem=1.0, neck_drop=.004, neck_tilt=.50, gap_body=.006, gap_arm=.006, rib_gap=.005), under_paint=lambda B: fabric.paint_knit(B, (.70, .69, .665), .03, neck=.020)),
 )
 CAU, AFR, ASI = ({k: 1.0} for k in ('caucasian', 'african', 'asian'))
@@ -99,7 +101,7 @@ NPCS = [
         dict(kind='leather', color=(.20, .15, .11), sole=(.13, .11, .10), lace=(.14, .11, .08)), dict(paint=JE((.235, .235, .24), chino=True)),
         dict(cut=dict(hem=.88, collar=.045, collar_lean=.05, open_y=1.36, **JK), paint=J_((.43, .385, .30), zip_y=1.36), under=TEE, under_paint=KN((.30, .36, .44), neck=.020))),
     npc('npc_m3', dict(gender=1., age=.48, muscle=.66, weight=.45, height=.5, proportions=.8, height_m=1.84, race=AFR),
-        dict(tone=(.315, .195, .140), age=24, hair=(.035, .028, .025), beard=.35, iris=(.13, .075, .045), lips=(.36, .205, .18), seed=13, red=.35, freckle=.1, hairline=dict(front=.62, temple=.006)), cropped(.008, .005),
+        dict(tone=(.315, .195, .140), age=24, hair=(.035, .028, .025), beard=.35, iris=(.13, .075, .045), lips=(.36, .205, .18), seed=13, red=.35, freckle=.1, hairline=dict(front=.62, temple=.006)), cropped(.008, .0018),
         dict(kind='sneaker', color=(.10, .10, .11), accent=(.55, .55, .56), sole=(.80, .80, .78), lace=(.12, .12, .13)), dict(paint=JE((.055, .058, .066), .12, thread=(.10, .10, .11))),
         dict(cut=dict(hem=.94, sleeve=.62, neck_drop=.004, neck_tilt=.50, loose_hem=True, loose_cuff=True, gap_body=.016, gap_arm=.020, rib_gap=.016), paint=KN((.60, .255, .145), neck=.020, hem=.022), thick=.0025)),
     npc('npc_m4', dict(gender=1., age=.56, muscle=.48, weight=.44, height=.5, proportions=.65, height_m=1.74, race=ASI),

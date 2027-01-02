@@ -35,7 +35,7 @@ V.player; V.list; V.nearest(pos, 4, filter?); V.remove(car);
 - Never driven by hand, never run on a real GPU or an iPhone: frame rate, feel, and the mirrors in motion are unknown. Kombi LOD0 needs 59 draw calls, traffic cars 50-59, 7 from LOD1 on.
 - Sound was not listened to; only the calls exist. Cars only react to impacts physically: no dents, broken glass or damage.
 - Working mirrors (`mirror.ts`) render only in the cockpit, one per frame; left and centre were checked in a still picture, not in motion, and the own car body is not visible in them.
-- Traffic cars at 1-2 m show slight ripples along panel edges on light paint (triangle budget). The kombi has a few ragged edges at the A-pillar seen from inside, and the front edge of an open door is not fully closed.
+- Traffic cars at 1-2 m show slight ripples along panel edges on light paint (triangle budget). The shut lines are still slightly wavy. The front edge of an open door is not fully closed.
 - Bus has one rigid body and no kneeling; tram wheels do not turn with the bogies, and the tram is always kinematic (it does not derail or react to hits).
 - Headlamp cones have no asymmetric cut-off pattern and cast no shadows. Only the player's car lights the scene; other cars use a light patch on the road, which looks wrong on slopes.
 - The bonnet has a node but no engine bay and must stay closed.

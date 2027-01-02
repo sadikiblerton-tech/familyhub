@@ -6,25 +6,25 @@ from body import ID, NAMES
 import skin
 
 
-def strand_texture(size=512, seed=3, color=(.5, .5, .5), grey=0.):
+def strand_texture(size=512, seed=3, color=(.5, .5, .5), grey=0., contrast=1.):
     """8 card tiles side by side (u), root at v=1 (top of the image), tip at v=0. RGBA. Left 7 tiles strands, last tile lashes."""
     S = 3 if size <= 1024 else 2; W = size * S; rng = np.random.default_rng(seed)
     A = Image.new('L', (W, W), 0); C = Image.new('RGB', (W, W), tuple(int(255 * c * .8) for c in color))
     da, dc = ImageDraw.Draw(A), ImageDraw.Draw(C); tw = W // 8; c0 = np.array(color); um = tw / 100
     for t in range(7):
         x0 = t * tw; clumps = [9, 8, 8, 7, 7, 5, 4][t]; cx = (np.arange(clumps) + .5 + rng.normal(0, .15, clumps)) / clumps; cl_L = rng.uniform(.72, 1.0, clumps) * (1 - .22 * np.abs(cx - .5) * 2)
-        cb = rng.uniform(.84, 1.18, clumps); cd = rng.normal(0, .05, clumps)
+        cb = rng.uniform(1 - .07 * contrast, 1 + .08 * contrast, clumps); cd = rng.normal(0, .05, clumps)
         order = []
         for j in range(clumps): order += [j] * [30, 28, 24, 20, 14, 10, 7][t]
         rng.shuffle(order)
         for j in order:
             o = rng.normal(0, .46) / clumps; edge = min(1, 1.9 * (1 - 2 * abs(np.clip(cx[j] + o, .02, .98) - .5)) + .30); L = cl_L[j] * rng.uniform(.62, 1.0) * edge; n = 22; tt = np.linspace(0, 1, n)
             xs = cx[j] + o * (1 - .72 * tt**1.6) + cd[j] * tt**2 + .012 * np.sin(tt * 4 + rng.uniform(0, 6)) * tt; xs = x0 + np.clip(xs, .03, .97) * tw; ys = tt * L * W
-            g = rng.random() < grey; c = np.clip((np.array([.47, .46, .445]) * rng.uniform(.8, 1.15) if g else c0) * cb[j] * rng.uniform(.72, 1.30) * np.array([1 + rng.normal(0, .03), 1, 1 + rng.normal(0, .03)]), 0, 1)
+            g = rng.random() < grey; c = np.clip((np.array([.47, .46, .445]) * rng.uniform(.8, 1.15) if g else c0) * cb[j] * rng.uniform(.84, 1.17) * np.array([1 + rng.normal(0, .03), 1, 1 + rng.normal(0, .03)]), 0, 1)
             wd = rng.uniform(.9, 1.7) * um; tip = rng.uniform(1.05, 1.35)
             for i in range(n - 1):
                 w = max(1, int(round(wd * (1 - .7 * tt[i]**2)))); q = [(xs[i], ys[i]), (xs[i + 1], ys[i + 1])]
-                da.line(q, fill=255, width=w); sh = .50 + .50 * min(1, tt[i] * 2.2) + (tip - 1) * tt[i]; dc.line(q, fill=tuple(int(255 * v) for v in np.clip(c * sh, 0, 1)), width=w + 1)
+                da.line(q, fill=255, width=w); sh = 1 - .24 * contrast + .24 * contrast * min(1, tt[i] * 2.2) + (tip - 1) * tt[i]; dc.line(q, fill=tuple(int(255 * v) for v in np.clip(c * sh, 0, 1)), width=w + 1)
     # lash tile: separate curved tapering hairs
     x0 = 7 * tw
     for k in range(13):
@@ -104,7 +104,7 @@ def grow(B, look, faces, style, n=900, seed=1, width=.010, collide=None):
     side = unit(np.cross(T, unit(N0))); roll = rng.normal(0, style.get('roll', .35), len(p))[:, None, None]
     face = np.cross(side, T); side = unit(side * np.cos(roll) + face * np.sin(roll))
     wt = np.interp(np.linspace(0, 1, seg + 1), [0, .3, .8, 1], style.get('taper', [.8, 1.1, .9, .5]))[None, :, None]
-    w = (width * rng.uniform(.75, 1.25, len(p)))[:, None, None] * wt
+    w = (width * rng.uniform(.75, 1.25, len(p)) * (style['wide'](rel) if 'wide' in style else 1))[:, None, None] * wt
     a, b_ = C - side * w / 2, C + side * w / 2
     V = np.stack([a, b_], 2).reshape(-1, 3); k1 = seg + 1
     i0 = (np.arange(len(p)) * k1 * 2)[:, None] + np.arange(seg)[None] * 2
@@ -115,7 +115,7 @@ def grow(B, look, faces, style, n=900, seed=1, width=.010, collide=None):
     UV = np.zeros((len(p), k1, 2, 2)); UV[..., 0, 0] = u0[:, None]; UV[..., 1, 0] = u1[:, None]; UV[..., 1] = vs[None, :, None]
     uv = UV.reshape(-1, 2)[f]
     # shading normals: skull direction blended with the card, so the mass shades as one volume
-    sn = unit(C - S.center)[:, :, None] * .6 + unit(N0)[:, :, None] * .4 + np.stack([-side, side], 2) * .28
+    sn = unit(C - S.center)[:, :, None] * .6 + unit(N0)[:, :, None] * .4 + np.stack([-side, side], 2) * style.get('rim', .28)
     W = np.zeros((len(V), len(NAMES)))
     hang = np.clip((B.J[ID['neck_01'], 1] + .02 - V[:, 1]) / .10, 0, 1) * style.get('hang', .0)
     W[:, ID['head']] = 1 - hang; W[:, ID['spine_03']] = hang
@@ -123,7 +123,7 @@ def grow(B, look, faces, style, n=900, seed=1, width=.010, collide=None):
     return m
 
 
-def cap(B, look, faces, gap=.0025, tile=.030, grow_out=None):
+def cap(B, look, faces, gap=.0025, tile=.030, grow_out=None, solid=True):
     """Dense under-layer that follows the scalp; uses the densest strand tile so gaps never show skin."""
     b = B.base; m = Mesh(B.v, b.f[faces], None, B.W); c = m.v[m.f]
     n = m.calc_normals(); r = skin.hair_region(B, B.v, look)
@@ -135,9 +135,11 @@ def cap(B, look, faces, gap=.0025, tile=.030, grow_out=None):
     ang = np.arctan2(s.v[:, 0], s.v[:, 2] - B.J[ID['head']][2] - .01); y = s.v[:, 1]
     u = np.stack([np.zeros_like(y), y], 1)
     q = s.f; a = ang[q]; a = np.where(a - a[:, :1] > np.pi, a - 2 * np.pi, np.where(a - a[:, :1] < -np.pi, a + 2 * np.pi, a))
-    U = a * .085 / tile; base = np.floor(U.min(1)); U = np.clip(U - base[:, None], .03, .97)
-    V = (y[q] - y.min()) / .085; V = 1 - np.abs(V % 2 - 1)   # mirrored: no seam between repeats
-    s.uv = np.stack([(U * .8 + .1 + (base[:, None] % 2)) / 8, .66 + .28 * V], -1)
+    U = a * .085 / tile; V = (y[q] - y.min()) / .085
+    flat = nn[q][..., 1].mean(1) > .62     # around the pole the angle is useless as a coordinate (holes at the crown): flat projection there
+    U[flat] = s.v[q][flat][..., 0] / tile; V[flat] = s.v[q][flat][..., 2] / .085
+    base = np.floor(U.min(1)); U = np.clip(U - base[:, None], .03, .97); V = 1 - np.abs(V % 2 - 1)   # mirrored: no seam between repeats
+    s.uv = np.stack([(U * .8 + .1 + (base[:, None] % 2)) / 8, (.80 + .18 * V) if solid else (.66 + .28 * V)], -1)   # solid: rows near the roots, without gaps
     s.normals_override = nn
     return s
 

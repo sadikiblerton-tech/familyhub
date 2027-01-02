@@ -16,6 +16,12 @@
 ## Überarbeitung `fixes`
 Nach einer unabhängigen Durchsicht: Rückspiegel, Bäume und Sträucher, grosser Spielplatz, Dächer, Gesichter und Kleidung der Figuren, Hände, Räder und Lack der Autos, Licht in Wohnung und Tiefgarage, Lift mit Taste E, festgefahrenes Auto, Speichern in Lift und Tram, Anzeigen auf dem Handy, Dreiecke auf dem Handy. Einzelheiten und offene Punkte: `handoff/fixes.md`, `KNOWN_ISSUES.md`.
 
+## Korrekturen nach zwei Durchsichten
+- **Ablauf:** fehlende Dateien im gepackten Bau, Aufstehen nach dem Laden, gespeicherter Ort, lange Wege im Bad, Meldungen beim Einsteigen, Bild ohne gebackenes Licht, Pause im Hochformat, Anordnen der Tasten, Platz der Meldungen.
+- **Licht:** Die Sonne scheint nicht mehr durch die Häuser (`src/world/cores.ts`), in die eigene Wohnung aber schon. Türblätter, Lift und Keller ohne schwarze oder zu helle Flächen, bis auf einen Streifen im Keller.
+- **Kamera:** fährt beim Ein- und Aussteigen um das Auto herum statt über das Dach; in engen Parkfeldern zuerst die Sicht vom Fahrersitz.
+- **Aussehen:** Baumkronen, Balkone aus der Ferne, Schaufenster mit Inhalt, Frisur der Spielfigur, Schlafanzug mit Hausschuhen, Cockpit, Spielturm in der Sandecke, Schwertlilien am Wasserspiel, Wartehallen neben statt auf dem Gehweg.
+
 Ergebnisse: `TEST_RESULTS.md`. Mängel: `KNOWN_ISSUES.md`. Nächste Schritte: `DEVELOPMENT_PLAN.md`.
 
 ## Wichtige Entscheide

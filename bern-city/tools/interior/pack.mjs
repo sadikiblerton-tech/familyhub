@@ -1,4 +1,4 @@
-// raw.{json,bin} + textures + lightmaps -> public/models/interior/{interior.glb,tex/*.ktx2,lm*.ktx2}. node tools/interior/pack.mjs [mesh] [tex] [lm]
+// raw.{json,bin} + textures + lightmaps -> public/models/interior/{interior.glb,tex/*.ktx2,lm*.webp}. node tools/interior/pack.mjs [mesh] [tex] [lm]
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { fileURLToPath } from 'node:url';
 import { Document, NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS, EXTMeshoptCompression, KHRMeshQuantization } from '@gltf-transform/extensions';
 import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer'; import sharp from 'sharp'; import { encodeToKTX2 } from 'ktx2-encoder';
@@ -11,7 +11,7 @@ async function ktx(src, dst, o, size, flip) {
   if (!fs.existsSync(f)) fs.writeFileSync(f, await encodeToKTX2(new Uint8Array(b), { ...o, isKTX2File: true, imageDecoder: async (x) => { let i = sharp(x).ensureAlpha(); if (size) i = i.resize(size, size, { kernel: 'lanczos3' }); if (flip) i = i.flip(); const { data, info } = await i.raw().toBuffer({ resolveWithObject: true }); return { data: new Uint8Array(data), width: info.width, height: info.height }; } }));
   fs.copyFileSync(f, dst); console.log(path.basename(dst), kb(dst));
 }
-const ETC = { isUASTC: false, qualityLevel: 210, compressionLevel: 2, generateMipmap: true }, UAS = { isUASTC: true, enableRDO: true, rdoQualityLevel: 1.5, needSupercompression: true, generateMipmap: true };
+const ETC = { isUASTC: false, qualityLevel: 210, compressionLevel: 2, generateMipmap: true }, UAS = { isUASTC: true, enableRDO: true, rdoQualityLevel: 4, needSupercompression: true, generateMipmap: true };
 if (all || what.includes('tex')) {
   const BIG = new Set(['floor_oak', 'oak', 'concrete', 'tile_floor', 'ramp']);
   for (const n of ['floor_oak', 'oak', 'plaster', 'linen', 'knit', 'rug', 'tile_floor', 'tile_wall', 'terrazzo', 'concrete', 'epoxy', 'ramp', 'steel', 'leather', 'stone']) {
@@ -20,9 +20,14 @@ if (all || what.includes('tex')) {
     await ktx(T + '_n.png', D + '_n.ktx2', { ...UAS, isNormalMap: true, isPerceptual: false, isSetKTX2SRGBTransferFunc: false }, n === 'floor_oak' ? 1024 : 512, true);
     await ktx(T + '_o.png', D + '_o.ktx2', { ...ETC, qualityLevel: 160, isPerceptual: false, isSetKTX2SRGBTransferFunc: false }, 512, true);
   }
-  await ktx(IN + 'tex/print_c.png', OUT + 'tex/print_c.ktx2', { ...UAS, isPerceptual: true, isSetKTX2SRGBTransferFunc: true }, 2048, true);
+  await ktx(IN + 'tex/print_c.png', OUT + 'tex/print_c.ktx2', { ...UAS, rdoQualityLevel: 2.5, isPerceptual: true, isSetKTX2SRGBTransferFunc: true }, 2048, true);
 }
-if (all || what.includes('lm')) for (const g of [0, 1]) for (const l of ['sky', 'sun', 'lamp']) if (fs.existsSync(`${IN}lm${g}_${l}.png`)) await ktx(`${IN}lm${g}_${l}.png`, `${OUT}lm${g}_${l}.ktx2`, { ...UAS, rdoQualityLevel: 0.45, generateMipmap: false, isPerceptual: false, isSetKTX2SRGBTransferFunc: false }, 0, true);
+// Light is baked at half the size of the atlas: mean of 2 x 2 without the dither, stored without loss. Block compression showed as a grid on the parquet.
+if (all || what.includes('lm')) for (const g of [0, 1]) for (const l of ['sky', 'sun', 'lamp']) if (fs.existsSync(`${IN}lm${g}_${l}.png`)) {
+  const { data, info } = await sharp(`${IN}lm${g}_${l}.png`).removeAlpha().raw().toBuffer({ resolveWithObject: true }), n = info.width / 2, c = info.channels, o = Buffer.alloc(n * n * 3);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) for (let k = 0; k < 3; k++) { const p = (y * 2 * info.width + x * 2) * c + k, q = p + info.width * c; o[(y * n + x) * 3 + k] = Math.round((data[p] + data[p + c] + data[q] + data[q + c]) / 4); }
+  const f = `${OUT}lm${g}_${l}.webp`; await sharp(o, { raw: { width: n, height: n, channels: 3 } }).webp({ lossless: true, quality: 100, effort: 6 }).toFile(f); console.log(path.basename(f), kb(f));
+}
 if (all || what.includes('mesh')) {
   const J = JSON.parse(fs.readFileSync(IN + 'raw.json')), B = fs.readFileSync(IN + 'raw.bin'), arr = (T, [o, n]) => new T(B.buffer.slice(B.byteOffset + o, B.byteOffset + o + n * T.BYTES_PER_ELEMENT));
   const doc = new Document(), buf = doc.createBuffer(); doc.createExtension(KHRMeshQuantization).setRequired(true); doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });

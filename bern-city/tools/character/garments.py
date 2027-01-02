@@ -260,6 +260,10 @@ def upper(B, S, hem=.90, sleeve=1.93, gap_body=.018, gap_arm=.022, grow=(.015, .
         for j in range(1, rr + 1):
             h = collar * j / rr
             Q = P + up * h + out * (collar_lean * h + .004 * np.sin(j / rr * np.pi)) - out * .25 * h * (1 - np.clip(j / rr, 0, 1))
+            # the standing collar follows the neck: a finger's breadth at the throat, close at nape and sides
+            want = (.0065 + .010 * sstep(.25, .95, out[:, 2])) * (1 + collar_lean * 3) + .004 * (1 - j / rr)
+            for _ in range(6):
+                _, ii = S.t.query(Q, k=4); off = ((Q - S.v[ii].mean(1)) * unit(S.n[ii].mean(1))).sum(1); Q = Q - out * np.clip((off - want) * .8, -.006, .008)[:, None]
             base = len(m.v); closed = open_y is None
             m.v = np.concatenate([m.v, Q if not closed else Q[:-1]])
             m.w = np.concatenate([m.w, m.w[strip] if not closed else m.w[strip[:-1]]])
@@ -277,7 +281,7 @@ def upper(B, S, hem=.90, sleeve=1.93, gap_body=.018, gap_arm=.022, grow=(.015, .
         # collar weights: neck and upper spine
         for r in rows[1:]:
             q = r[:-1] if closed else r
-            w = np.zeros((len(q), len(NAMES))); w[:, ID['spine_03']] = .8; w[:, ID['neck_01']] = .2
+            w = np.zeros((len(q), len(NAMES))); w[:, ID['spine_03']] = .6; w[:, ID['neck_01']] = .4
             m.w[q] = .35 * m.w[q] + .65 * w
     nf = len(m.f)
     m = Mesh(m.v, m.f, None, m.w)

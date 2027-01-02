@@ -1,5 +1,6 @@
 // Visible seat belt of the driver: a flat ribbon from the pillar over shoulder and chest to the buckle and back over the lap.
 import * as THREE from 'three';
+import { LAYER } from '../render/csm';
 import type { CharacterRig } from '../character/index';
 
 type V3 = THREE.Vector3; const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -9,7 +10,7 @@ export class Belt {
   constructor() {
     const g = new THREE.BufferGeometry(), ix: number[] = []; this.pos = new THREE.BufferAttribute(new Float32Array(2 * N * 2 * 3), 3); this.pos.setUsage(THREE.DynamicDrawUsage); g.setAttribute('position', this.pos); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(2 * N * 2 * 3), 3));
     for (let p = 0; p < 2; p++) for (let i = 0; i < N - 1; i++) { const a = (p * N + i) * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } g.setIndex(ix);
-    this.mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ name: 'belt', color: 0x17181a, roughness: .72, side: THREE.DoubleSide })); this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.visible = false; this.mesh.name = 'GURT';
+    this.mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ name: 'belt', color: 0x17181a, roughness: .72, side: THREE.DoubleSide })); this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.visible = false; this.mesh.name = 'GURT'; this.mesh.layers.set(LAYER.MOVING);
   }
   grab() { this.mode = 'hand'; this.held = true; } lock(_now = false) { this.mode = 'on'; this.held = false; } open() { this.mode = 'back'; this.back = 0; this.held = false; } hide() { this.mode = 'off'; this.mesh.visible = false; }
   /** `at` gives world positions of anchors of the car; `hand` the palm that pulls the belt. */

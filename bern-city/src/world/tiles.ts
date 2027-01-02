@@ -1,7 +1,6 @@
 // Streamed tiles (GLB of 256 m, meshes of 128 m): ground, markings, tracks and unique building parts, with their colliders.
 import * as THREE from 'three';
 import { GROUP, type GameContext, type Surface } from '../core/types';
-import { groups } from '../physics/physics';
 import type RAPIER from '@dimforge/rapier3d-compat';
 
 interface Tile { i: number; j: number; state: 0 | 1 | 2; group?: THREE.Group; colliders: RAPIER.Collider[]; meshes: THREE.Mesh[]; pairs: [THREE.Mesh, THREE.Mesh, THREE.Box3][] }
@@ -32,19 +31,20 @@ export class Tiles {
       for (const m of meshes) {
         const geo = m.geometry, kind = (m.name || m.parent?.name || '').split('_')[0];
         const n = new THREE.Mesh(geo, kind.startsWith('ground') ? this.mats.ground : kind === 'decal' ? this.mats.decal : this.mats.build); n.matrix.copy(m.matrixWorld); n.matrixAutoUpdate = false; n.name = m.name || kind; n.receiveShadow = true; n.castShadow = kind === 'build' || kind === 'extra'; if (kind === 'decal') { n.renderOrder = 1; n.userData.noHeight = true; } if (kind === 'groundlow') { n.userData.noHeight = true; n.visible = false; } group.add(n); t.meshes.push(n);
-        if (kind === 'ground') { this.groundColliders(n, t); await new Promise((r) => setTimeout(r)); }
+        if (kind === 'ground') await this.groundColliders(n, t); // in small pieces between frames
       }
       for (const n of t.meshes) n.updateMatrixWorld(true);
       for (const n of t.meshes) if (n.name.startsWith('ground_')) { const low = t.meshes.find((m) => m.name === n.name.replace('ground', 'groundlow')); if (low) t.pairs.push([n, low, new THREE.Box3().setFromObject(n)]); }
       t.group = group; this.group.add(group); group.updateMatrixWorld(true); t.state = 2;
-    } catch (e) { t.state = 0; console.error('Kachel', t.i, t.j, e); throw e; } finally { this.loading--; }
+    } catch (e) { this.drop(t); // no half-built tile may stay behind
+      console.error('Kachel', t.i, t.j, e); throw e; } finally { this.loading--; }
   }
-  private groundColliders(m: THREE.Mesh, t: Tile) {
+  private async groundColliders(m: THREE.Mesh, t: Tile) {
     const pos = m.geometry.attributes.position as THREE.BufferAttribute, data = m.geometry.attributes._data as THREE.BufferAttribute, idx = m.geometry.index!, by = new Map<Surface, number[]>(), v = new THREE.Vector3(), { physics } = this.ctx;
     for (let i = 0; i < idx.count; i += 3) { const a = idx.getX(i), l = Math.round(data.getX(a)); const s = SURF[l] ?? 'asphalt'; let L = by.get(s); if (!L) by.set(s, L = []); L.push(a, idx.getX(i + 1), idx.getX(i + 2)); }
     for (const [s, L] of by) {
       const map = new Map<number, number>(), vs: number[] = [], ix = new Uint32Array(L.length); L.forEach((a, k) => { let b = map.get(a); if (b === undefined) { map.set(a, b = map.size); v.fromBufferAttribute(pos, a).applyMatrix4(m.matrix); vs.push(v.x, v.y, v.z); } ix[k] = b; });
-      const c = physics.world.createCollider(physics.R.ColliderDesc.trimesh(new Float32Array(vs), ix).setCollisionGroups(groups(GROUP.STATIC | GROUP.CAMERA_BLOCK)).setFriction(0.95)); physics.setSurface(c, s); t.colliders.push(c);
+      t.colliders.push(...await physics.meshLater(new Float32Array(vs), ix, GROUP.STATIC | GROUP.CAMERA_BLOCK, 0.95, s));
     }
   }
   private drop(t: Tile) {

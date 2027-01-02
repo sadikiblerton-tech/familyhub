@@ -82,15 +82,18 @@ export class Traffic {
   private placeMan(c: Car): void { const m = c.bay!.man!, p = m.path.at(c.mp, pa); c.x = p[0]; c.y = p[1]; c.z = p[2]; c.h = m.path.heading(c.mp); c.curve = m.path.curv(c.mp); c.pitch = 0; }
 
   /* ---- bookkeeping per tick ---- */
+  /** Entries are valid for one tick only and are used again in the next. */
+  private occPool: Occ[] = []; private occN = 0; private intPool: { car: Car; dist: number }[] = []; private intN = 0;
+  private put(lane: number, car: Car, f: number, r: number, side: boolean, from: number): void { const o = this.occPool[this.occN] ??= { car, f, r, side, from }; this.occN++; o.car = car; o.f = f; o.r = r; o.side = side; o.from = from; this.occ[lane].push(o); }
   private index(): void {
-    for (const a of this.occ) if (a.length) a.length = 0; for (const a of this.intent) if (a.length) a.length = 0;
+    /* pop keeps the storage of the list, length = 0 would give it away */ for (const a of this.occ) while (a.length) a.pop(); this.occN = this.intN = 0; for (const a of this.intent) while (a.length) a.pop();
     for (const c of this.cars) {
       if (c.state === 'parked') continue;
-      if (c.state === 'parkout' && c.timer > 0) continue; if (c.state === 'parkin' || c.state === 'parkout') { for (const w of c.bay!.man!.sweeps) this.occ[w.lane].push({ car: c, f: w.s1, r: w.s0, side: true, from: -1 }); continue; }
+      if (c.state === 'parkout' && c.timer > 0) continue; if (c.state === 'parkin' || c.state === 'parkout') { for (const w of c.bay!.man!.sweeps) this.put(w.lane, c, w.s1, w.s0, true, -1); continue; }
       const t = c.tail - .2; while (c.j < c.route.length - 1 && t > c.route[c.j].d0 + c.route[c.j].lane.len) c.j++; while (c.i < c.route.length - 1 && c.d > c.route[c.i + 1].d0) { c.i++; this.lastPass[c.route[c.i].lane.i] = this.t; if (c.route[c.i].lane.kind === 'change') this.stats.laneChanges++; }
-      for (let k = c.j; k <= c.i; k++) { const s = c.route[k]; this.occ[s.lane.i].push({ car: c, f: Math.min(s.lane.len, c.d - s.d0), r: t - s.d0, side: false, from: k ? c.route[k - 1].lane.i : -1 }); }
-      if (Math.abs(c.lat) > .5) this.net.nearLanes(c.x, c.z, 1.6, (l, s) => { if (!c.route.slice(c.j, c.i + 1).some((q) => q.lane === l) && !this.occ[l.i].some((q) => q.car === c)) this.occ[l.i].push({ car: c, f: s + 3, r: s - 3, side: true, from: -1 }); });
-      for (let k = c.i + 1; k < c.route.length && c.route[k].d0 - c.d < 85; k++) { const l = c.route[k].lane; if (l.ctl) this.intent[l.i].push({ car: c, dist: c.route[k].d0 - c.d }); }
+      for (let k = c.j; k <= c.i; k++) { const s = c.route[k]; this.put(s.lane.i, c, Math.min(s.lane.len, c.d - s.d0), t - s.d0, false, k ? c.route[k - 1].lane.i : -1); }
+      if (Math.abs(c.lat) > .5) this.net.nearLanes(c.x, c.z, 1.6, (l, s) => { if (!c.route.slice(c.j, c.i + 1).some((q) => q.lane === l) && !this.occ[l.i].some((q) => q.car === c)) this.put(l.i, c, s + 3, s - 3, true, -1); });
+      for (let k = c.i + 1; k < c.route.length && c.route[k].d0 - c.d < 85; k++) { const l = c.route[k].lane; if (l.ctl) { const o = this.intPool[this.intN] ??= { car: c, dist: 0 }; this.intN++; o.car = c; o.dist = c.route[k].d0 - c.d; this.intent[l.i].push(o); } }
     }
   }
   private release(c: Car, all = false): void {

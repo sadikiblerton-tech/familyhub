@@ -36,7 +36,7 @@ class Mesh:
         s.add([a, b, c, d], [n] * 4, uv if uv is not None else [[0, 0], [w, 0], [w, h], [0, h]], [[0, 1, 2], [0, 2, 3]], mat, **k)
     def box(s, x0, y0, z0, x1, y1, z1, mat, r=.006, faces='xXyYzZ', seg=1, uvo=(0, 0), **k):
         """Box with rounded edges (one chamfer segment with smooth normals). faces selects the sides that exist."""
-        lo, hi = np.array([x0, y0, z0], 'f8'), np.array([x1, y1, z1], 'f8'); r = min(r, *(hi - lo) * .49); e = np.eye(3)
+        lo, hi = np.array([x0, y0, z0], 'f8'), np.array([x1, y1, z1], 'f8'); r = min(r, *(hi - lo) * .49); e = np.eye(3); UV_ = s._uv if mat != 'wood' else (lambda P, ax: s._grain(P, ax, lo, hi))
         for ax in range(3):
             u, v = (ax + 1) % 3, (ax + 2) % 3
             for sg, nm in ((-1, 'xyz'[ax]), (1, 'XYZ'[ax])):
@@ -44,7 +44,7 @@ class Mesh:
                 P = []; 
                 for (q, w) in ((0, 0), (1, 0), (1, 1), (0, 1)):
                     p = np.zeros(3); p[ax] = hi[ax] if sg > 0 else lo[ax]; p[u] = (hi[u] - r) if q else lo[u] + r; p[v] = (hi[v] - r) if w else lo[v] + r; P.append(p)
-                P = np.array(P); uv = s._uv(P, ax) + uvo; s.add(P, [e[ax] * sg] * 4, uv, [[0, 1, 2], [0, 2, 3]] if sg > 0 else [[0, 2, 1], [0, 3, 2]], mat, **k)
+                P = np.array(P); uv = UV_(P, ax) + uvo; s.add(P, [e[ax] * sg] * 4, uv, [[0, 1, 2], [0, 2, 3]] if sg > 0 else [[0, 2, 1], [0, 3, 2]], mat, **k)
         if r < .0012: return
         for ax in range(3):  # edges parallel to ax
             u, v = (ax + 1) % 3, (ax + 2) % 3
@@ -60,7 +60,14 @@ class Mesh:
                     # orientation check keeps the winding outward
                     P = np.array(P); n0 = np.cross(P[I[0][1]] - P[I[0][0]], P[I[0][2]] - P[I[0][0]]); 
                     if n0 @ N[0] < 0: I = [t[::-1] for t in I]
-                    s.add(P, N, s._uv(P, u) + uvo, I, mat, **k)
+                    s.add(P, N, UV_(P, u) + uvo, I, mat, **k)
+    @staticmethod
+    def _grain(P, ax, lo, hi):
+        """Wood: the grain runs along the longest side; a slat narrower than a board of the scan (about 11 cm) lies inside one board, without its joints."""
+        d = hi - lo; g = int(np.argmax(d)); 
+        if ax == g: a, b = [i for i in range(3) if i != g]; return np.stack([P[:, a] * .9 + .18, P[:, b]], 1)
+        o = 3 - ax - g; w = d[o]; k = int(abs(np.sin(lo @ (12.9, 78.2, 37.7)) * 1e4)); mid = (.18, .295, .404, .509, .612, .72)[k % 6]
+        u = (P[:, o] - (lo[o] + hi[o]) / 2) * min(1, .1 / w) + mid if w < .17 else P[:, o]; return np.stack([u, P[:, g] + (k % 97) / 97], 1)
     @staticmethod
     def _uv(P, ax): return np.stack([P[:, 2], P[:, 1]], 1) if ax == 0 else np.stack([P[:, 0], P[:, 2]], 1) if ax == 1 else np.stack([P[:, 0], P[:, 1]], 1)
     def sweep(s, path, prof, mat, closed=False, cap=True, smooth=True, up=(0, 1, 0), **k):

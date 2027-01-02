@@ -102,11 +102,16 @@ export class Atmosphere {
   private v1 = [0, 0, 0]; private v2 = [0, 0, 0]; private v3 = [0, 0, 0]; private v4 = [0, 0, 0];
 
   /** Rebuilds the table for a sun elevation (radians). */
-  update(sunEl: number, turbidity: number) {
-    if (Math.abs(turbidity - this.turb) > 0.15) this.build(turbidity);
-    const o = [0, 0, 0], E: RGB = [0, 0, 0];
-    const tw = 0.85 * THREE.MathUtils.smoothstep(-sunEl, -0.12, 0.06);
-    for (let j = 0; j < LUT_H; j++) {
+  update(sunEl: number, turbidity: number) { this.start(sunEl, turbidity); this.work(LUT_H); }
+  private job = -1; private jobEl = 0; private E: RGB = [0, 0, 0]; private o: number[] = [0, 0, 0]; private nextLut = new Float32Array(LUT_W * LUT_H * 3); private nextData = new Uint16Array(LUT_W * LUT_H * 4);
+  get busy() { return this.job >= 0; }
+  /** Begins a new table; `work` fills it, the old one stays in use until it is complete. */
+  start(sunEl: number, turbidity: number) { if (Math.abs(turbidity - this.turb) > 0.15) this.build(turbidity); this.jobEl = sunEl; this.job = 0; this.E = [0, 0, 0]; }
+  /** Computes `rows` rows; true when the new table has been taken over. */
+  work(rows: number): boolean {
+    if (this.job < 0) return false;
+    const o = this.o, E = this.E, sunEl = this.jobEl, lut = this.nextLut, data = this.nextData, tw = 0.85 * THREE.MathUtils.smoothstep(-sunEl, -0.12, 0.06), to = Math.min(LUT_H, this.job + rows);
+    for (let j = this.job; j < to; j++) {
       const v = j / (LUT_H - 1), el = Math.max(0.0008, v * v * Math.PI / 2);
       const dEl = Math.PI * v / (LUT_H - 1), w = Math.sin(el) * Math.cos(el) * dEl * 2 * Math.PI / (LUT_W - 1);
       for (let i = 0; i < LUT_W; i++) {
@@ -117,10 +122,11 @@ export class Atmosphere {
           o[0] += (Y * 0.66 - o[0]) * g; o[1] += (Y * 0.98 - o[1]) * g; o[2] += (Y * 2.05 - o[2]) * g;
         }
         const p = (j * LUT_W + i) * 3, q = (j * LUT_W + i) * 4, ww = i === 0 || i === LUT_W - 1 ? w / 2 : w;
-        for (let c = 0; c < 3; c++) { this.lut[p + c] = o[c]; this.data[q + c] = THREE.DataUtils.toHalfFloat(Math.min(6e4, o[c] * 256)); E[c] += o[c] * ww; }
-        this.data[q + 3] = 15360;
+        for (let c = 0; c < 3; c++) { lut[p + c] = o[c]; data[q + c] = THREE.DataUtils.toHalfFloat(Math.min(6e4, o[c] * 256)); E[c] += o[c] * ww; }
+        data[q + 3] = 15360;
       }
     }
+    this.job = to; if (to < LUT_H) return false; this.job = -1; this.lut.set(lut); this.data.set(data);
     this.texture.needsUpdate = true;
     this.skyE = E;
     this.T(H_CAM, Math.sin(sunEl), o); this.sunT = [o[0], o[1], o[2]];
@@ -130,7 +136,7 @@ export class Atmosphere {
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++, n++) for (let c = 0; c < 3; c++) s[c] += this.lut[(j * LUT_W + i) * 3 + c];
       return [s[0] / n, s[1] / n, s[2] / n];
     };
-    this.horizonSun = mean(0, 9, 5, 15); this.horizonAway = mean(16, LUT_W - 1, 5, 15); this.zenith = mean(0, LUT_W - 1, 52, LUT_H - 1);
+    this.horizonSun = mean(0, 9, 5, 15); this.horizonAway = mean(16, LUT_W - 1, 5, 15); this.zenith = mean(0, LUT_W - 1, 52, LUT_H - 1); return true;
   }
 }
 // Denser sampling around the horizon where transmittance changes fastest.

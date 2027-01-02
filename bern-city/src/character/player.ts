@@ -24,7 +24,7 @@ export class PlayerController implements ISystem {
   puppet: ((dt: number) => void) | null = null;
   /** First-person head hiding for other owners of the camera (cockpit view). */
   hideHead = false;
-  private goal: { p: THREE.Vector3; speed: number; heading?: number; stop: number; done: (ok: boolean) => void; t: number } | null = null;
+  private goal: { p: THREE.Vector3; speed: number; heading?: number; stop: number; done: (ok: boolean) => void; t: number; /** Closest distance so far and the time since it last shrank. */ best: number; idle: number } | null = null;
   private ctx!: GameContext; private phys!: Physics; private ctl!: RAPIER.KinematicCharacterController; private prev = new THREE.Vector3(); private prevH = 0; private vy = 0; private air = 0; private coyote = 0; private jumpT = -1; private smoothY = NaN; private slope = 0; private stamina = 1; private want = new THREE.Vector3(); private v = new THREE.Vector3(); private lastInput = 9;
   constructor(private lib: () => CharacterLibrary) {}
 
@@ -51,7 +51,7 @@ export class PlayerController implements ISystem {
     if (on) { const o = this.rig.object, g = this.phys.groundAt(o.position.x, o.position.z, o.position.y + 0.6, 3); this.teleport(new THREE.Vector3(o.position.x, g?.y ?? o.position.y, o.position.z), o.rotation.y, false); }
   }
   /** Walks to a point and turns to `heading`; resolves true on arrival, false when blocked or cancelled. */
-  walkTo(p: THREE.Vector3, opts: { heading?: number; speed?: number; stop?: number } = {}): Promise<boolean> { this.cancelWalk(); return new Promise((done) => { this.goal = { p: p.clone(), speed: opts.speed ?? 1.25, heading: opts.heading, stop: opts.stop ?? 0.05, done, t: 0 }; }); }
+  walkTo(p: THREE.Vector3, opts: { heading?: number; speed?: number; stop?: number } = {}): Promise<boolean> { this.cancelWalk(); return new Promise((done) => { this.goal = { p: p.clone(), speed: opts.speed ?? 1.25, heading: opts.heading, stop: opts.stop ?? 0.05, done, t: 0, best: Infinity, idle: 0 }; }); }
   cancelWalk() { const g = this.goal; this.goal = null; g?.done(false); }
 
   fixedUpdate(dt: number) {
@@ -62,7 +62,9 @@ export class PlayerController implements ISystem {
       const g = this.goal, dx = g.p.x - this.position.x, dz = g.p.z - this.position.z, d = Math.hypot(dx, dz); g.t += dt;
       if (d > g.stop) { const s = Math.min(g.speed, Math.max(0.28, Math.sqrt(2 * 1.6 * d))); w.set(dx / d * s, 0, dz / d * s); max = g.speed; if (d < 0.35 && g.heading !== undefined) face = g.heading; }
       else { face = g.heading ?? this.heading; if (Math.abs(wrap(face - this.heading)) < 0.05 && this.velocity.length() < 0.12) { this.goal = null; g.done(true); } }
-      if (this.goal && g.t > 12 + d * 3) { this.goal = null; g.done(false); }
+      // something stands in the way: better an answer after two seconds than steps on the spot
+      if (d < g.best - 0.03 || d <= g.stop) { g.best = d; g.idle = 0; } else g.idle += dt;
+      if (this.goal && (g.idle > 2 || g.t > 12 + d * 3)) { this.goal = null; g.done(false); }
     } else if (mag > 0.05 && cam) {
       const run = i.held('sprint') && this.stamina > 0.02, lim = Math.min(this.speedLimit, 99); crouch = i.held('crouch'); max = crouch ? SPEED.crouch : run ? (this.runT > 1.2 ? SPEED.sprint : SPEED.run) : mag > 0.97 && i.isTouch ? SPEED.brisk : SPEED.walk; max = Math.min(max, lim); this.runT = run ? this.runT + dt : 0;
       cam.moveDir(mx / mag, my / mag, w); w.multiplyScalar(max * (run ? 1 : 0.35 + 0.65 * mag)); if (cam.mode === 'first') face = cam.yaw;

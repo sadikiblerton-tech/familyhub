@@ -32,6 +32,8 @@ Nodes: `BODY, HOOD, TRUNK, DOOR_FL/FR/RL/RR, WHEEL_*, HUB_*, STEER` (extras.axis
 Anchors: `A_SEAT, A_ENTRY, A_FOOT_L/R, A_EYE, A_HANDLE_OUT, A_HANDLE_IN, A_PULL_IN, A_BELT, A_BUCKLE, A_GRIP_L/R` (under STEER), `A_CAM_HOOD, A_CAM_REAR, A_TRUNK, A_TRUNK_HANDLE`.
 Bus: wheels as cars, doors `TDOOR_1F,1B,2F,2B,3F,3B` (right side). Tram: `CAR_A, CAR_B, CAR_C`, wheels `WHEEL_<car><axle><L|R>`, doors `TDOOR_1..6 F/B`.
 LOD1/LOD2 keep only BODY, WHEEL_* (and STEER / CAR_*).
+Number plates in LOD1/LOD2 are flat coloured rectangles in `detail`, read from the real plate texture (`plateRects()` in `pack.mjs`): same number as LOD0, no texture and no extra draw call. They count towards the triangle budget.
+Strips narrower than the grid (`h`) break into teeth. Keep neighbouring linings overlapping instead of leaving a narrow strip between two cuts.
 
 To save draw calls everything except paint, glass, tyres, plate, screens, mirrors and fabric is merged into the material `detail`:
 `COLOR_0` rgb = linear base colour, a = ambient occlusion; custom attribute `_PBR` = roughness, metalness, lamp channel * 16, clearcoat.

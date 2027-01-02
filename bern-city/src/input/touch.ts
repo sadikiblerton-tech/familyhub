@@ -50,7 +50,8 @@ export class TouchControls {
     };
     x.el.addEventListener('pointerdown', on); x.el.addEventListener('pointerup', off); x.el.addEventListener('pointercancel', off);
   }
-  private dragEdit(x: Btn, e: PointerEvent) {
+  /** Buttons shown while they are arranged. */ editMode: 'foot' | 'drive' = 'foot';
+  private dragEdit(x: { id: string; el: HTMLElement }, e: PointerEvent) {
     const p = settings.value.touchPos[x.id] ?? [0, 0], s = { x: e.clientX, y: e.clientY };
     x.el.setPointerCapture(e.pointerId);
     const mv = (m: PointerEvent) => { settings.value.touchPos[x.id] = [p[0] + m.clientX - s.x, p[1] + m.clientY - s.y]; this.layout(); };
@@ -59,7 +60,7 @@ export class TouchControls {
   }
   private bindSlider() {
     const s = this.slider; let x0 = 0;
-    s.addEventListener('pointerdown', (e) => { if (this.editing) return; e.preventDefault(); e.stopPropagation(); s.setPointerCapture(e.pointerId); this.steerId = e.pointerId; x0 = e.clientX - this.steer * this.range(); });
+    s.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (this.editing) return this.dragEdit({ id: 'slider', el: s }, e); s.setPointerCapture(e.pointerId); this.steerId = e.pointerId; x0 = e.clientX - this.steer * this.range(); });
     s.addEventListener('pointermove', (e) => { if (e.pointerId === this.steerId) this.steer = Math.max(-1, Math.min(1, (e.clientX - x0) / this.range())); });
     const up = (e: PointerEvent) => { if (e.pointerId === this.steerId) this.steerId = -1; };
     s.addEventListener('pointerup', up); s.addEventListener('pointercancel', up);
@@ -101,21 +102,21 @@ export class TouchControls {
   setInteraction(label: string | null) { const l = label ?? ''; if (l === this.label) return; this.label = l; this.layout(); }
 
   layout() {
-    const s = settings.value, r = this.root;
+    const s = settings.value, r = this.root, mode = this.editing ? this.editMode : this.mode, move = (o?: number[]) => o ? `${o[0]}px ${o[1]}px` : '';
     r.style.setProperty('--ts', String(s.touchSize)); r.style.setProperty('--to', String(s.touchOpacity));
     for (const b of this.btns) {
-      let vis = this.editing ? true : b.modes.includes(this.mode);
+      let vis = b.modes.includes(mode);
       if (b.id === 'interact' && !this.editing) vis = vis && !!this.label;
       if (b.id === 'steerL' || b.id === 'steerR') vis = vis && s.steerMode === 'buttons';
-      b.el.hidden = !vis; const o = s.touchPos[b.id]; b.el.style.translate = o ? `${o[0]}px ${o[1]}px` : '';
+      b.el.hidden = !vis; b.el.style.translate = move(s.touchPos[b.id]);
     }
-    const it = this.btns[0].el; it.dataset.label = this.label; it.toggleAttribute('data-drive', this.mode === 'drive');
-    this.slider.hidden = !(this.mode === 'drive' && s.steerMode === 'slider');
+    const it = this.btns[0].el; it.dataset.label = this.label; it.toggleAttribute('data-drive', mode === 'drive');
+    this.slider.hidden = !(mode === 'drive' && s.steerMode === 'slider'); this.slider.style.translate = move(s.touchPos.slider);
     this.base.hidden = this.mode === 'drive' && s.steerMode !== 'stick';
   }
 
   sample(dt: number) {
-    const m = this.input.mode, show = this.input.isTouch && (m === 'foot' || m === 'drive' || this.input.freeDrag || this.editing);
+    const m = this.input.mode, show = this.input.isTouch && (m === 'foot' || m === 'drive' || this.input.freeDrag || this.editing); this.root.classList.toggle('edit', this.editing);
     if (this.root.hidden === show) this.root.hidden = !show;
     const mode = this.input.freeDrag ? 'free' : m; if (mode !== this.mode) { this.mode = mode; this.release(); this.sprintLock = false; this.btns.find((b) => b.id === 'sprint')!.el.classList.remove('lock'); this.layout(); }
     const s = settings.value.steerMode;

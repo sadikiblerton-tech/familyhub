@@ -232,9 +232,9 @@ class Gait:
 
 
 WALKS = dict(
-    walk_slow=Gait(speed=.70, stride=1.02, duty=.655, hs=-15, to=42, pyaw=3, list=2.8, sway=.028, bob=.010, syaw=3, arm=9, armc=0, elbow=15, elbowA=7, lean=2.5, swingmax=52, lift=.016, surge=.005),
-    walk=Gait(speed=1.35, stride=1.44, duty=.62, pyaw=5, list=4, sway=.021, bob=.017, drop=.010, syaw=5.5, arm=18, elbow=16, elbowA=14, lean=2.8, swingmax=64, lift=.016),
-    walk_fast=Gait(speed=1.90, stride=1.70, duty=.59, hs=-24, to=56, pyaw=6.5, list=5, sway=.016, bob=.027, syaw=8, arm=27, elbow=24, elbowA=24, lean=4.5, swingmax=72, lift=.018, land=.40, width=.038, curl=1.15),
+    walk_slow=Gait(speed=.70, stride=1.02, duty=.655, hs=-15, to=42, pyaw=4, list=3.6, sway=.032, bob=.010, syaw=5, arm=13, armc=0, elbow=11, elbowA=10, abd=5.5, lean=2.5, swingmax=52, lift=.016, surge=.005),
+    walk=Gait(speed=1.35, stride=1.44, duty=.62, pyaw=6, list=5, sway=.026, bob=.017, drop=.010, syaw=8.5, arm=25, elbow=12, elbowA=20, abd=5.5, lean=2.8, swingmax=64, lift=.016),
+    walk_fast=Gait(speed=1.90, stride=1.70, duty=.59, hs=-24, to=56, pyaw=7.5, list=5.5, sway=.020, bob=.027, syaw=10, arm=32, elbow=20, elbowA=28, abd=6.5, lean=4.5, swingmax=72, lift=.018, land=.40, width=.038, curl=1.15),
     jog=Gait(run=True, speed=2.7, stride=2.05, duty=.385, land=.42, hs=-7, flat=.06, rise=.17, to=50, swingmax=78, lift=.03, kick=.085, pyaw=6, list=4, sway=.010, bob=-.034, bobphase=.19, drop=.045, lean=6.5, syaw=10, arm=27, armc=-6, elbow=78, elbowA=16, width=.030, abd=13, toeout=4, surge=.006, clav=2),
     run=Gait(run=True, speed=4.2, stride=2.95, duty=.315, land=.40, hs=-4, flat=.05, rise=.13, to=54, swingmax=96, lift=.04, kick=.165, pyaw=8, list=5, sway=.008, bob=-.040, bobphase=.155, drop=.055, lean=9, syaw=13, arm=36, armc=-4, elbow=82, elbowA=20, width=.022, abd=13, toeout=3, surge=.004, clav=3),
     sprint=Gait(run=True, speed=6.5, stride=3.75, duty=.255, land=.38, hs=8, flat=.03, rise=.09, to=58, swingmax=112, lift=.06, kick=.255, pyaw=11, list=5.5, sway=.005, bob=-.032, bobphase=.125, drop=.060, lean=15, syaw=16, arm=52, armc=2, elbow=72, elbowA=36, width=.014, abd=12, toeout=2, surge=.0, clav=4, curl=.8),
@@ -300,9 +300,10 @@ def clip(name, keys, loop=False, upper=False, fps=30, lag=.045):
     CLIPS[name] = dict(keys=keys, loop=loop, upper=upper, fps=fps, lag=lag)
 
 # standing at ease: weight on one leg, the other knee loose, shoulders against the hips, hands hanging and different from each other
-REST = mk(STAND.lerp(CONTRA, .62), arm_l=(4, 7, 8, 15, 2, 2, 0), arm_r=(7, 9, 12, 21, 2, 2, 0), curl_l=(12, 20, 25, 31, 37), curl_r=(18, 29, 35, 41, 46))
-REST2 = mk(STAND.lerp(CONTRA_R, .60), arm_l=(7, 9, 12, 21, 2, 2, 0), arm_r=(4, 7, 8, 15, 2, 2, 0), curl_l=(18, 29, 35, 41, 46), curl_r=(12, 20, 25, 31, 37))
-clip('idle', [(0, REST), (2.2, mk(REST, p=REST.p + [.006, -.001, .003], spine=REST.spine + [.4, -1, .5], head=(-4, -1, 2))), (4.4, mk(REST, p=REST.p + [-.007, .001, .002], spine=REST.spine + [-.3, 1.2, -.5], head=(-3.5, 3, -1), curl_r=(22, 34, 40, 45, 50))), (6.4, mk(REST, p=REST.p + [-.002, 0, -.002])), (8, REST)], True)
+REST = mk(STAND.lerp(CONTRA, .88), arm_l=(5, 6, -6, 15, -8, 3, 0), arm_r=(1, 6.5, -4, 21, -4, 5, 0), curl_l=(12, 20, 25, 31, 37), curl_r=(18, 29, 35, 41, 46))
+REST2 = mk(STAND.lerp(CONTRA_R, .88), arm_l=(1, 6.5, -4, 21, -4, 5, 0), arm_r=(5, 6, -6, 15, -8, 3, 0), curl_l=(18, 29, 35, 41, 46), curl_r=(12, 20, 25, 31, 37))
+for _P in (REST, REST2): _P.p = _P.p * [1, .3, 1]; _P.spine = _P.spine + np.array([2.0, 0, 0]); _P.head = _P.head + np.array([-1.0, 0, 0]); _P.clav['l'] = _P.clav['l'] + np.array([-1.5, 1.5]); _P.clav['r'] = _P.clav['r'] + np.array([-1.5, 1.5])
+clip('idle', [(0, REST), (2.2, mk(REST, p=REST.p + [.010, -.002, .004], pelvis=REST.pelvis + [0, .8, .6], spine=REST.spine + [.6, -1.6, 1.2], head=REST.head + [0, -1.5, 3])), (4.4, mk(REST, p=REST.p + [-.014, .002, .002], pelvis=REST.pelvis + [0, -1.4, -.8], spine=REST.spine + [-.5, 2.2, -1.2], head=REST.head + [1, 2, -2.5], curl_r=(22, 34, 40, 45, 50), arm_r=(3, 6.5, -4, 25, -4, 5, 0))), (6.4, mk(REST, p=REST.p + [-.004, 0, -.003])), (8, REST)], True)
 clip('idle_shift', [(0, REST), (1.0, CONTRA), (3.6, mk(CONTRA, p=(.040, -.024, .006), head=(-3, 2, 6))), (4.6, mk(STAND, p=(0, -.014, .002))), (5.5, REST2), (8.2, mk(REST2, head=(-5, -2, -7))), (9.3, REST)], True)
 clip('idle_look', [(0, STAND), (.7, mk(STAND, head=(-4, 0, 22), neck=(4, 0, 16), spine=(1, 0, 7))), (2.1, mk(STAND, p=(.014, -.012, 0), pelvis=(0, 1.4, 1), head=(-5, 1, 24), neck=(4, 0, 18), spine=(1, -1, 9))), (3.0, mk(STAND, head=(-2, 0, -8), neck=(4, 0, -8))), (3.5, mk(STAND, head=(-4, 0, -24), neck=(4, 0, -17), spine=(1, 0, -8))), (4.9, mk(STAND, p=(-.014, -.012, 0), pelvis=(0, -1.4, -1), head=(-6, -1, -22), neck=(4, 0, -16), spine=(1, 1, -8))), (6.0, STAND)])
 clip('pockets', [(0, mk(STAND, **POCK)), (3, mk(STAND, p=(.012, -.012, 0), pelvis=(0, 1.2, 0), spine=(2, -2, 0), **POCK)), (6, mk(STAND, **POCK))], True, True)

@@ -84,6 +84,8 @@ class Car:
                 node = ('DOOR_F' if k == 'doorF' else 'DOOR_R') + nm; sidec = lambda x, y, z, sx=sx: np.where(x*sx > .3, inf, -inf)
                 s.part(full, shr(A_(sd[k], N_(dlo, low if clad else None), sidec), G), node, 'paint', depth=wall)
                 if clad: s.part(full, shr(A_(sd[k], low, sidec), G), node, 'black_trim', depth=.03)
+        # the black frame keeps an even width all around: measured square to the edge of the opening, not straight down
+        for k in [q for q in sd if q.startswith('g_')]: sd[k] = (lambda f: memo(lambda x, y, z: np.minimum(f(x, y, z), dlo(x, y, z) - .0165)))(sd[k])
         # glazing: black frame flush with the body, glass slightly recessed
         glasses = [k for k in R if k.startswith('g_')]
         for k in glasses:
@@ -94,11 +96,11 @@ class Car:
             for nm, sx in (('L', 1), ('R', -1)):
                 sidec = lambda x, y, z, sx=sx: np.where(x*sx > .3, inf, -inf); reg = sd[k] if k else N_(*[sd[d] for d in doors])
                 s.part(full, shr(A_(dlo, reg, N_(*[sd[q] for q in glasses]), sidec), G if k else .0008), (('DOOR_F' if k == 'doorF' else 'DOOR_R') + nm) if k else 'BODY', 'black_gloss', r=.0015, depth=.03, off=-.0012)
-        s.part(full, shr(wsd, .003), 'BODY', 'glass', r=.001, depth=.004, off=-.002); s.part(full, shr(A_(cowl, N_(hoodd, wsd)), .002), 'BODY', 'black_trim', depth=.03, off=-.006)
-        rgc = rg if rfix else A_(tg, rg); rgn = 'BODY' if rfix else 'TRUNK'; s.part(full, shr(rgc, .0015), rgn, 'glass_dark' if D.get('privacy') else 'glass', r=.001, depth=.004, off=-.002)
+        s.part(full, shr(wsd, .003), 'BODY', 'glass', off=-.002, edge=False); s.part(full, shr(A_(cowl, N_(hoodd, wsd)), .002), 'BODY', 'black_trim', depth=.03, off=-.006)
+        rgc = rg if rfix else A_(tg, rg); rgn = 'BODY' if rfix else 'TRUNK'; s.part(full, shr(rgc, .0015), rgn, 'glass_dark' if D.get('privacy') else 'glass', off=-.002, edge=False)
         # black ceramic frit band behind the glass edges
         for c, n in ((wsd, 'BODY'), (rgc, rgn)):
-            m = panel(full, F, A_(shr(c, .003), lambda x, y, z, c=c: (.032 if c is wsd else .058) - c(x, y, z)), edge=False, off=-.0035); s.add(n, 'black_gloss', m); q = Mesh(m.V - m.N*.003, m.F[:, ::-1], -m.N); s.add(n, 'black_trim', q)
+            m = panel(full, F, A_(shr(c, .003), lambda x, y, z, c=c: (.032 if c is wsd else .058) - c(x, y, z)), edge=False, off=-.0055); s.add(n, 'black_gloss', m); q = Mesh(m.V - m.N*.003, m.F[:, ::-1], -m.N); s.add(n, 'black_trim', q)
             e = clip(full, shr(c, .002), F); e.N = normals(F, e.V); w = lip(e, e.N, .0005, .040, 1); w.N = -w.N; w.F = w.F[:, ::-1]; s.add(n, 'black_trim', w)      # reveal between glass and pillar trim
         if 'pano' in PL and sun: s.part(full, shr(sun, .002), 'BODY', 'black_gloss', r=.0015, depth=.012, off=-.001)
         s.part(full, shr(fl, .0015), 'BODY', 'paint', depth=.012)
@@ -182,7 +184,7 @@ class Car:
             def back(cond, node): q = panel(bf, Fo, cond, edge=False); q.F = q.F[:, ::-1]; q.N = -q.N; s.add(node, 'interior_soft', q)
             back(A_(keep, N_(*[sd[k] for k in doors], tg)), 'BODY'); back(A_(keep, tg), 'TRUNK')
             for k in doors:
-                for nm, sx in (('L', 1), ('R', -1)): back(A_(keep, sd[k], lambda x, y, z, sx=sx: np.where(x*sx > .3, inf, -inf)), ('DOOR_F' if k == 'doorF' else 'DOOR_R') + nm)
+                for nm, sx in (('L', 1), ('R', -1)): back(A_(keep, shr(sd[k], -.016), lambda x, y, z, sx=sx: np.where(x*sx > .3, inf, -inf)), ('DOOR_F' if k == 'doorF' else 'DOOR_R') + nm)
         # front opening backs
         for zc in (B.zf, B.zr):
             r = B.arch + .022; a = np.linspace(-.25, np.pi + .25, 30); xs = np.linspace(.60, .875, 5)

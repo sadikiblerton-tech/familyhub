@@ -75,6 +75,12 @@ for n in sorted({r['name'] for r in RD if r.get('name')}):
     cell('st:' + n, int(40 + 13.2 * len(n)), 40, lambda d, w, h, i: (rr(d, w, h, WHITE, .02), rr(d, w, h, (18, 52, 110, 255), .015, 3), ctext(d, w / 2, h * .5, n, ImageFont.truetype(F % 'SemiBold', int(min(23 * K, 23 * K * (w - 24) / max(1, font(23, 'SemiBold').getlength(n))))), WHITE)))
 AC = json.load(open(ROOT + '/public/world/entrances.json')); E = AC if isinstance(AC, list) else AC.get('entrances', list(AC.values())[0]); nums = sorted({str(e['addr']).split()[-1] for e in E if e.get('addr')} | {str(b['addr']).split()[-1] for b in json.load(open(ROOT + '/public/world/buildings.json')) if b.get('addr')})
 for n in nums: cell('no:' + n, 56, 42, lambda d, w, h, i: (rr(d, w, h, WHITE, .05), rr(d, w, h, (18, 52, 110, 255), .04, 3), ctext(d, w / 2, h * .5, n, font(26 if len(n) < 3 else 20), WHITE)))
+SL_ = {'b212', 'b283', 'b382', 'b485', 'b211', 'b285', 'b383', 'b479'}; TW_ = {'b193', 'b252', 'b346', 'b432', 'b544'}
+def entry(w1, no): return lambda d, w, h, i: ctext(d, w / 2, h * .54, f'{w1} {no}', font(27, 'SemiBold'), BLACK)
+for b in json.load(open(ROOT + '/public/world/buildings.json')):  # house names on the canopy edge, black on the painted sheet
+    if b['id'] in SL_ | TW_: no = str(b['addr']).split()[-1]; [cell(f'nr:{k} {no}', 192, 24, entry(k, no)) for k in (('Nord', 'Süd') if b['id'] in SL_ else ('Haus',))]
+def board(t, c, f=WHITE, s=24): return lambda d, w, h, i: (d.rectangle([0, 0, w, h], fill=c), ctext(d, w / 2, h / 2, t, font(s), f))
+for k, t, c, f in (('laden', 'Ladenzentrum', (58, 60, 62, 255), WHITE), ('kiosk', 'Kiosk', (232, 232, 226, 255), BLACK), ('apotheke', 'Apotheke', (0, 118, 74, 255), WHITE), ('coiffure', 'Coiffure', (92, 42, 74, 255), WHITE), ('baeck', 'Bäckerei', (150, 88, 40, 255), WHITE), ('resti', 'Restaurant', (30, 48, 92, 255), WHITE)): cell('sh:' + k, 224, 48, board(t, c, f))
 def plate(t): return lambda d, w, h, i: (d.rectangle([0, 0, w, h], fill=(236, 236, 230, 255)), ctext(d, w / 2, h / 2, t, font(12, 'SemiBold'), BLACK))
 for k, t in (('lift', 'Lift  1–8'), ('velo', 'Veloraum'), ('wasch', 'Waschküche'), ('garage', 'Einstellhalle'), ('hauswart', 'Hauswart')): cell('pl:' + k, 128, 32, plate(t))
 assert cur[1] + cur[2] < S, cur

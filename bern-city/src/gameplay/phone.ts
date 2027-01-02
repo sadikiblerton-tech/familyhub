@@ -5,6 +5,7 @@ import type { Weather } from '../core/types';
 import type { PlayerController } from '../character/index';
 import type { Vehicle } from '../vehicle/index';
 import { icon } from '../ui/icons';
+import { markMoving } from '../render/csm';
 import { metres, type Navigation, type Place } from './nav';
 
 const WX: [Weather, string][] = [['clear', 'Klar'], ['cloudy', 'Bewölkt'], ['rain', 'Regen'], ['storm', 'Gewitter'], ['fog', 'Nebel'], ['snow', 'Schnee']];
@@ -20,7 +21,7 @@ export class Phone {
   show(app: App = 'home') {
     if (this.open) { this.app = app; this.build(); return; } const g = this.d.game; this.open = true; this.app = app; this.root.hidden = false; g.pushMode('menu'); g.input.unlock(); g.audio.play('cloth', undefined, .35);
     if (this.d.canHold()) { const p = this.d.player(), r = p.rig, m = this.d.inHand(); void r.play('phone_out', { layer: 'upper', fade: .15 }).then(() => { if (this.open) void r.play('phone_use', { layer: 'upper', fade: .25, loop: true }); });
-      if (m) { const c = m.clone(true); c.visible = true; c.traverse((o) => { o.visible = true; }); const box = new THREE.Box3().setFromObject(c), s = box.getSize(new THREE.Vector3()); c.position.set(0, 0, 0); c.rotation.set(0, 0, 0); c.updateMatrixWorld(true); const b2 = new THREE.Box3().setFromObject(c), q = b2.getCenter(new THREE.Vector3()), h = new THREE.Group(); c.position.sub(q); h.add(c); h.position.set(0, -.032, .085); this.orient(h, b2.getSize(s)); r.bone('hand_r').add(h); this.prop = h; this.prop.visible = false; } }
+      if (m) { const c = m.clone(true); c.visible = true; c.traverse((o) => { o.visible = true; }); const box = new THREE.Box3().setFromObject(c), s = box.getSize(new THREE.Vector3()); c.position.set(0, 0, 0); c.rotation.set(0, 0, 0); c.updateMatrixWorld(true); const b2 = new THREE.Box3().setFromObject(c), q = b2.getCenter(new THREE.Vector3()), h = new THREE.Group(); c.position.sub(q); h.add(c); h.position.set(0, -.032, .085); this.orient(h, b2.getSize(s)); markMoving(h); r.bone('hand_r').add(h); this.prop = h; this.prop.visible = false; } }
     this.build(); requestAnimationFrame(() => this.root.classList.add('on')); (this.body.querySelector('button') as HTMLElement | null)?.focus();
   }
   /** Long side across the fingers, screen away from the palm. */

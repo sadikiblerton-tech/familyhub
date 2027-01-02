@@ -22,7 +22,8 @@ export class VehicleSystem implements ISystem {
     this.ctx = ctx; progress?.(0, 'Fahrzeuge'); await this.model('kombi'); progress?.(.5, 'Verkehr'); await Promise.all((['hatch', 'sedan', 'suv', 'van', 'bus', 'tram'] as const).map(k => this.model(k).catch(e => { console.warn('[vehicles]', k, e); })));
     // two real lamps belong to the player car; they stay in the scene with intensity 0 so that no shader has to be rebuilt
     for (const sx of [1, -1]) { const l = new THREE.SpotLight('#fff3e0', 0, 90, .52, .9, 1.15); l.position.set(sx * .62, .68, 2.2); l.target.position.set(sx * .35, -.35, 14); this.lamps.push(l); ctx.scene.add(l, l.target); }
-    this.mirror = new MirrorRig(ctx); progress?.(1, 'Fahrzeuge');
+    // Phones show polished metal: a second view of the city costs more than the whole picture may.
+    if (!ctx.quality.lite) this.mirror = new MirrorRig(ctx); progress?.(1, 'Fahrzeuge');
   }
   private model(k: string): Promise<THREE.Group[]> { let m = this.models.get(k); if (!m) this.models.set(k, m = loadModel(this.ctx, k)); return m; }
 

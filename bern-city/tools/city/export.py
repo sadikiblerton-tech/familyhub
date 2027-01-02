@@ -27,20 +27,22 @@ def cached(name, mesh, ctx, **k):
 def main():
     t = time.time(); U, G, PLACE, ACCESS, WALLS, DECKS, SITE = pickle.load(open(TMP + 'buildings.pkl', 'rb')); REG = {k: dict(l=v, ctx='facade') for k, v in M.build().items()}
     if os.path.exists(TMP + 'props.pkl'):
-        PR, PP, EXTRA = pickle.load(open(TMP + 'props.pkl', 'rb')); REG.update({k: dict(l=v, ctx='prop') for k, v in PR.items()}); [PLACE.setdefault(k, []).extend(v) for k, v in PP.items()]
+        PR, PP, EXTRA, LW = pickle.load(open(TMP + 'props.pkl', 'rb')); REG.update({k: dict(l=v, ctx='prop') for k, v in PR.items()}); [PLACE.setdefault(k, []).extend(v) for k, v in PP.items()]
+        WALLS = WALLS + LW
     else: EXTRA = {}
     nodes = []
     for n, v in REG.items():
         if n not in PLACE: continue
-        fac = v['ctx'] == 'facade' and not n.startswith(('clut', 'entry')); ctx = [(M.W, 0, 0), (-M.W, 0, 0), (0, M.H, 0), (0, -M.H, 0)] if fac and not n.startswith(('cel', 'roof')) else [(M.W, 0, 0), (-M.W, 0, 0)] if fac else []
+        fac = v['ctx'] == 'facade' and not n.startswith(('clut', 'entry', 'hall', 'cloth')); ctx = [(M.W, 0, 0), (-M.W, 0, 0), (0, M.H, 0), (0, -M.H, 0)] if fac and not n.startswith(('cel', 'roof')) else [(M.W, 0, 0), (-M.W, 0, 0)] if fac else []
         for i, m in enumerate(v['l']): nodes.append((f'{n}@{i}', cached(f'{n}_{i}', m, ctx, n=40 if i == 0 else 24), None))
     write_glb(RAW + 'modules.glb', nodes); print('modules', len(nodes), round(time.time() - t, 1), flush=True)
     names = [n for n in PLACE if n in REG]; buf = []; head = []; o = 0
     for n in names: a = np.array(PLACE[n], '<f4').reshape(-1, 13); buf.append(a); head.append([n, o, len(a), len(REG[n]['l'])]); o += len(a)
     os.makedirs(ROOT + '/public/models/props', exist_ok=True); np.concatenate(buf).tofile(ROOT + '/public/models/props/instances.bin'); json.dump(dict(stride=13, fields='x y z ry sx sy seed accR accG accB toneR toneG toneB', sets=head), open(ROOT + '/public/models/props/instances.json', 'w'), separators=(',', ':'))
     # tiles of 256 m
-    tiles, D, TR, sl = pickle.load(open(TMP + 'ground.pkl', 'rb')); T = {}
+    tiles, D, TR, sl, LT = pickle.load(open(TMP + 'ground.pkl', 'rb')); T = {}
     for (i, j), m in tiles.items(): T.setdefault((i // 2, j // 2), {}).setdefault('ground', []).append((f'ground_{i}_{j}', m))
+    for (i, j), m in LT.items(): T.setdefault((i // 2, j // 2), {}).setdefault('ground', []).append((f'groundlow_{i}_{j}', m))
     for k, m in D.items(): T.setdefault(k, {}).setdefault('decal', []).append((f'decal_{k[0]}_{k[1]}', m))
     for k, m in TR.items(): T.setdefault(k, {}).setdefault('track', []).append((f'track_{k[0]}_{k[1]}', m))
     for k, m in U.items():
