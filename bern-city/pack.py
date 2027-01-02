@@ -8,6 +8,8 @@ D = 'dist'; O = 'out'; shutil.rmtree(O, ignore_errors=True); os.makedirs(O + '/p
 shutil.copytree(D + '/assets', O + '/assets'); open(O + '/index.html', 'w', encoding='utf-8').write(open(D + '/index.html', encoding='utf-8').read().replace('<head>', '<head>\n  <meta name="packs" content="1">', 1))
 subprocess.run(['node', os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])) if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), 'tools')) else '.', 'tools/slimglb.mjs'), D], check=True)
 M = {'.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.js': 'text/javascript', '.wasm': 'application/wasm'}
+# the player with the face of a real person is never part of the repository
+if os.path.exists('private/player.glb'): shutil.copy('private/player.glb', D + '/models/character/player.glb'); print('Spielfigur aus private/')
 HEAD = b'BERNCITY PACK 2\n'; LIMIT = 12e6; ORDER = ['start', 'people', 'flat', 'later']
 SKIP = [r'world/building_shells\.glb', r'world/far\.bin', r'world/groundmask\.png', r'world/trees\.json', r'world/terrain_lo\.bin', r'world/manifest\.json', r'world/ortho/(core_|context)']
 if os.path.exists(D + '/textures/layers_albedo.ktx2'): SKIP.append(r'textures/.*_(albedo|normal|orm)\.jpg')

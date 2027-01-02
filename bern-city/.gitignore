@@ -5,3 +5,4 @@ test-out
 *.pyc
 __pycache__
 out
+private

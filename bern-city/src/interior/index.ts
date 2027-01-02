@@ -29,11 +29,11 @@ export interface Outfit { id: string; label: string; detail: string; colours: { 
 const SEE: Record<string, number[]> = { bed: [0, 2, 4, 5], living: [1, 2, 5], kitchen: [0, 1, 2, 3, 5], bath: [1, 2, 3, 5], office: [0, 1, 4, 5], balcony: [0, 1, 2, 5] };
 
 export const OUTFITS: Outfit[] = [
-  { id: 'alltag', label: 'Dunkelblau', detail: 'Blaue Zipjacke, Jeans, weisse Sneaker', colours: { top: '#3a4a63', bottom: '#34405a', shoes: '#ecebe8' } },
-  { id: 'buero', label: 'Hellblau', detail: 'Hellblaue Zipjacke, graue Hose, braune Schuhe', colours: { top: '#9db4d2', bottom: '#55575c', shoes: '#4a3226' } },
-  { id: 'sommer', label: 'Naturweiss', detail: 'Helle Zipjacke, beige Hose, weisse Sneaker', colours: { top: '#eae4d6', bottom: '#bcac92', shoes: '#ecebe8' } },
-  { id: 'regen', label: 'Senfgelb', detail: 'Gelbe Zipjacke, dunkle Hose, braune Schuhe', colours: { top: '#c4a43a', bottom: '#3c3c40', shoes: '#4a3226' } },
-  { id: 'winter', label: 'Sandbeige', detail: 'Beige Zipjacke, Jeans, braune Schuhe', colours: { top: '#a88c6e', bottom: '#343e52', shoes: '#4a3226' } },
+  { id: 'alltag', label: 'Alltag', detail: 'Die eigenen Kleider', colours: { top: '#1d1d20', bottom: '#8f835f', shoes: '#ecebe8' } },
+  { id: 'buero', label: 'Hellblau', detail: 'Hellblaue Jacke, graue Hose, braune Schuhe', colours: { top: '#9db4d2', bottom: '#55575c', shoes: '#4a3226' } },
+  { id: 'sommer', label: 'Naturweiss', detail: 'Helle Jacke, beige Hose, weisse Sneaker', colours: { top: '#eae4d6', bottom: '#bcac92', shoes: '#ecebe8' } },
+  { id: 'regen', label: 'Senfgelb', detail: 'Gelbe Jacke, dunkle Hose, braune Schuhe', colours: { top: '#c4a43a', bottom: '#3c3c40', shoes: '#4a3226' } },
+  { id: 'winter', label: 'Sandbeige', detail: 'Beige Jacke, Jeans, braune Schuhe', colours: { top: '#a88c6e', bottom: '#343e52', shoes: '#4a3226' } },
 ];
 /** Worn in bed until an outfit is chosen. */
 const NIGHT: Outfit = { id: 'nacht', label: 'Schlafanzug', detail: 'Graublauer Schlafanzug, Hausschuhe', colours: { top: '#aebccb', bottom: '#a3b2c3', shoes: '#8a7f74', plain: true } };

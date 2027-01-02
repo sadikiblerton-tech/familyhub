@@ -5,7 +5,8 @@ Einzelheiten in `docs/licenses/{character,city,interior}.md` und `docs/GEODATA_S
 |---|---|---|
 | Gelände, Gebäudehöhen, Luftbild-Farben | swisstopo | Quellenangabe «© swisstopo» |
 | Strassen, Wege, Bäume, Haltestellen | OpenStreetMap | ODbL, «© OpenStreetMap-Mitwirkende» |
-| Grundform der Figuren | MakeHuman MPFB2, nur Daten | CC0 |
+| Figuren, Texturen, Gang und Stand | Microsoft Rocketbox Avatar Library | MIT, (c) 2020 Microsoft (`docs/licenses/rocketbox-LICENSE.md`) |
+| Masse des Grundskeletts | MakeHuman MPFB2, nur Daten | CC0 |
 | Schrift Inter | Rasmus Andersson | SIL OFL 1.1 |
 | Boden- und Wandtexturen, Blätter der Pflanzen | Poly Haven (Liste unten), für das Spiel umgerechnet | CC0 |
 | Fahrzeuge, Tram, Wohnung, Häuserteile, übrige Texturen, Animationen, Klänge | selbst erzeugt (`tools/`) | Projekt |

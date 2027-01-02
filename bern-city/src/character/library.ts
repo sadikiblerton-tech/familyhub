@@ -33,7 +33,7 @@ export class CharacterLibrary {
       if (opt.tint !== undefined && (m.material as THREE.Material).name === 'cloth') { const c = (m.material as THREE.MeshStandardMaterial).clone(); c.color.set(opt.tint); m.material = c; finishMaterials(m, this.ctx); }
     });
     if (this.ctx.quality.lite) { const low = new Set<string>(); obj.traverse((o) => { if (/_lod1$/.test(o.name)) low.add(o.name.slice(0, -5)); }); obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !/_lod1$/.test(m.name) && low.has(m.name)) m.castShadow = false; }); obj.userData.lite = true; }
-    setLod(obj, 0); const box = new CharacterRig(obj, this.anims, { physics: this.ctx.physics, ...opt }); return box;
+    setLod(obj, 0); const box = new CharacterRig(obj, this.anims, { physics: this.ctx.physics, female: this.people.find((p) => p.id === id)?.sex === 'f', ...opt }); return box;
   }
 }
 /** Switches a person between the full model (0) and the distant one (1). */

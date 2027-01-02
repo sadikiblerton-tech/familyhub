@@ -30,7 +30,7 @@ class GLB:
         return len(s.g['textures']) - 1
 
     def material(s, name, albedo=None, normal=None, orm=None, mask=None, double=False, rough=1.0, color=None, nscale=1.0):
-        m = dict(name=name, pbrMetallicRoughness=dict(metallicFactor=1.0 if orm is not None else 0.0, roughnessFactor=rough))
+        m = dict(name=name, pbrMetallicRoughness=dict(metallicFactor=0.0, roughnessFactor=rough))
         if color: m['pbrMetallicRoughness']['baseColorFactor'] = [*color, 1]
         if albedo is not None: m['pbrMetallicRoughness']['baseColorTexture'] = dict(index=s.image(albedo, name + '_albedo'))
         if orm is not None:

@@ -28,3 +28,11 @@ Ergebnisse: `TEST_RESULTS.md`. Mängel: `KNOWN_ISSUES.md`. Nächste Schritte: `D
 - Ein- und Aussteigen wird aus den Ankern des Autos gerechnet (Kurven und IK), nicht als fertige Animation abgespielt. So passt es bei Hang, Wand und Zustand der Tür.
 - Navigation nutzt dieselben Fahrspuren wie der Verkehr; Einbahnen gelten dadurch von selbst.
 - `site.json` des Pakets interior bestimmt das Startgebäude (`handoff/00-ENTSCHEID-b485.md`).
+
+## Figuren und Gang (2.1.2027)
+- Spieler und 14 Passanten sind jetzt Microsoft-Rocketbox-Figuren (MIT): `tools/character/rocketbox.py` (Umbau), `tools/character/pack.mjs` (Packen). Vorher waren es acht selbst gebaute.
+- Gehen, Rennen und Stehen kommen aus aufgenommenen Bewegungen (`tools/character/mocap.py`), für Frauen eigene. Treppab wählt der Fuss im letzten Moment keine andere Stufe mehr.
+- Einsteigen richtet sich nach den Körpermassen: Sitz rückt vor, Knie beugen sich, wenn ein Fuss sonst nicht an den Boden reicht.
+- Kleiderschrank färbt über eine Maske im Rauheitsbild (`src/interior/outfit.ts`).
+- Persönliches Gesicht: `tools/character/face.py` mit eigenem Foto, dann `PRIVATE=1 node tools/character/pack.mjs player`. Ergebnis in `private/` (nicht in Git); `pack.py` nimmt diese Figur, wenn sie da ist.
+- Geprüft: Bewegungstest für vier Figuren ohne Fehler, Simulation ohne Fehler, alle Gruppen des Spieltests ohne Fehler.

@@ -10,7 +10,7 @@ type Target = { pos: THREE.Vector3; quat?: THREE.Quaternion; pole?: THREE.Vector
 interface Action { clip: Clip; t: number; w: number; fade: number; speed: number; loop: boolean; out: boolean; done: () => void; finished: boolean }
 /** Clip that continues after a one-shot action ends in a new posture. */
 /** Relaxed face: the neutral scan of the base mesh looks slightly surprised. */
-const REST_FACE: Record<string, number> = { browDown: 0.12, smile: 0.26 };
+const REST_FACE: Record<string, number> = { squint: 0.22, smile: 0.08 };
 const NEXT: Record<string, string> = { sit_down: 'sit_idle', lie_down: 'lie_idle', phone_out: 'phone_use' };
 /** One-shot actions whose last frame is held until stop() or the next action. */
 const HOLD = new Set(['get_up', 'pickup']);
@@ -23,10 +23,10 @@ class Foot {
   tx = 0; ty = 0; tz = 0; tyaw = 0; tnx = 0; tny = 1; tnz = 0; contact = true;
 }
 
-export interface RigOptions { physics?: IPhysics | null; /** FK only: no ground queries, no footprints. */ cheap?: boolean; seed?: number }
+export interface RigOptions { physics?: IPhysics | null; /** FK only: no ground queries, no footprints. */ cheap?: boolean; seed?: number; /** Walks and stands with the recordings of a woman. */ female?: boolean }
 
 export class CharacterRig implements ICharacterRig {
-  readonly object: THREE.Object3D; height: number;
+  readonly object: THREE.Object3D; height: number; /** Measures of this body in metres: thigh plus calf, ankle above the sole, hip joint beside the middle, hips above the ground when standing. */ legLength = 0; ankleHeight = 0; hipX = 0; standing = 0;
   /** Cheap mode for distant people. */
   cheap = false;
   /** Gait state for sounds and tests. */
@@ -55,7 +55,7 @@ export class CharacterRig implements ICharacterRig {
   private t3 = new Float64Array(64); private invRoot = new THREE.Matrix4(); private rootQ = new THREE.Quaternion(); private tmpV = new THREE.Vector3(); private tmpQ = new THREE.Quaternion();
 
   constructor(object: THREE.Object3D, readonly anims: AnimSet, opt: RigOptions = {}) {
-    this.object = object; this.phys = opt.physics ?? null; this.cheap = !!opt.cheap; let s = ((opt.seed ?? 1) * 2654435761) >>> 0; this.rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+    this.object = object; this.female = !!opt.female; this.phys = opt.physics ?? null; this.cheap = !!opt.cheap; let s = ((opt.seed ?? 1) * 2654435761) >>> 0; this.rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
     const A = anims; this.nb = A.nb; this.par = A.parent; const n = A.nb; this.id = (x) => { const i = A.id.get(x); if (i === undefined) throw new Error(`Knochen fehlt: ${x}`); return i; };
     this.L = new Float64Array(n * 3); this.Q = new Float64Array(n * 4); this.G = new Float64Array(n * 4); this.X = new Float64Array(n * 3); this.T = new Float64Array(n * 4);
     object.traverse((o) => { if (o.name === 'teeth') this.teeth = o; if ((o as THREE.Bone).isBone) this.byName.set(o.name, o as THREE.Bone); const m = o as THREE.Mesh; if (m.isMesh && m.morphTargetDictionary) this.morphs.push({ m, i: m.morphTargetDictionary }); });
@@ -65,7 +65,7 @@ export class CharacterRig implements ICharacterRig {
     for (let i = 0; i < n; i++) this.Q[i * 4 + 3] = 1; this.fk(0, n);
     const X = this.X, at = (b: string) => this.id(b) * 3, r = A.meta.rest; this.l1 = len('calf_l'); this.l2 = len('foot_l'); this.a1 = len('lowerarm_l'); this.a2 = len('hand_l');
     this.ank = X[at('foot_l') + 1]; this.ballY = this.L[at('ball_l') + 1]; this.ballZ = this.L[at('ball_l') + 2]; this.k = X[at('thigh_l') + 1] / r.leg; this.heel = r.heel * this.k; this.pel = [X[at('pelvis')], X[at('pelvis') + 1], X[at('pelvis') + 2]];
-    this.height = X[at('head') + 1] * 1.095;
+    this.height = X[at('head') + 1] * 1.095; this.legLength = this.l1 + this.l2; this.ankleHeight = this.ank; this.hipX = Math.abs(X[at('thigh_l')]); this.standing = this.pel[1] - 0.01;
     // Hand frame: canonical +Z along the fingers, +Y out of the back of the hand.
     const hr = (s: Side) => {
       const h = at(`hand_${s}`), m = at(`middle_01_${s}`), ix = at(`index_01_${s}`), pk = at(`pinky_01_${s}`), f = new THREE.Vector3(X[m] - X[h], X[m + 1] - X[h + 1], X[m + 2] - X[h + 2]), len = f.length(); f.normalize();
@@ -84,6 +84,9 @@ export class CharacterRig implements ICharacterRig {
     if (p.grounded && !this.grounded) { this.dipV -= Math.min(1.6, Math.abs(Math.min(0, this.lastVy)) * 0.28); this.resetFeet(true); }
     this.lastVy = p.velocity.y; this.grounded = p.grounded; this.crouch = damp(this.crouch, p.crouch, 0.12, dt); this.slope = damp(this.slope, p.slope ?? 0, 0.10, dt);
   }
+  private female = false; private own = new Map<string, string>();
+  /** The clip of the same name recorded for women, where there is one. */
+  private cl(n: string): Clip { if (!this.female) return this.anims.get(n); let k = this.own.get(n); if (!k) this.own.set(n, k = this.anims.clips.has('f_' + n) ? 'f_' + n : n); return this.anims.get(k); }
   private lastVy = 0;
   play(name: string, opts: { layer?: 'full' | 'upper'; fade?: number; speed?: number; loop?: boolean } = {}): Promise<void> {
     const clip = this.anims.get(name), list = (opts.layer ?? (clip.info.upper ? 'upper' : 'full')) === 'upper' ? this.upper : this.full;
@@ -130,11 +133,11 @@ export class CharacterRig implements ICharacterRig {
   private W: [string, number][] = [];
   /** Gait clips and weights for the current local velocity. */
   private gaits(v: number, fx: number, fz: number) {
-    const W = this.W; W.length = 0; const c = Math.max(0, fz) ** 2, b = Math.max(0, -fz) ** 2, sl = Math.max(0, fx) ** 2, sr = Math.max(0, -fx) ** 2, A = this.anims, sp = (n: string) => A.get(n).info.speed * Math.sqrt(this.k);
+    const W = this.W; W.length = 0; const c = Math.max(0, fz) ** 2, b = Math.max(0, -fz) ** 2, sl = Math.max(0, fx) ** 2, sr = Math.max(0, -fx) ** 2, sp = (n: string) => this.cl(n).info.speed * Math.sqrt(this.k);
     const ladder = (names: string[], w: number) => { if (w < 0.004) return; let i = 0; while (i < names.length - 2 && v > sp(names[i + 1])) i++; const a = sp(names[i]), q = sp(names[i + 1]), t = clamp((v - a) / (q - a), 0, 1); if (t < 1) W.push([names[i], w * (1 - t)]); if (t > 0) W.push([names[i + 1], w * t]); };
     const st = clamp(Math.abs(this.slope) / 0.45, 0, 1) * (1 - this.rw), up = this.slope > 0 ? 'stairs_up' : 'stairs_down';
     ladder(['walk_slow', 'walk', 'walk_fast'], c * (1 - this.rw) * (1 - st)); if (st > 0.004 && c > 0) W.push([up, c * (1 - this.rw) * st]); ladder(['jog', 'run', 'sprint'], c * this.rw); if (b > 0.004) W.push(['walk_back', b]); if (sl > 0.004) W.push(['strafe_l', sl]); if (sr > 0.004) W.push(['strafe_r', sr]);
-    let s = 0, d = 0, ref = 0, t = 0; for (const [n, w] of W) { const i = A.get(n).info; s += w * i.stride; d += w * i.duty; ref += w * i.speed; t += w; } t = t || 1;
+    let s = 0, d = 0, ref = 0, t = 0; for (const [n, w] of W) { const i = this.cl(n).info; s += w * i.stride; d += w * i.duty; ref += w * i.speed; t += w; } t = t || 1;
     s = s / t * this.k; ref = ref / t * Math.sqrt(this.k); this.duty = d / t;
     // Outside the clip range the stride follows speed with a power law like human walking.
     this.stride = s * clamp(v / ref, 0.05, 1.35) ** (v < ref ? 0.55 : 0.5); if (W.length === 1 || v < ref) this.stride = Math.max(0.30, this.stride); this.sclip = s;
@@ -155,9 +158,9 @@ export class CharacterRig implements ICharacterRig {
     this.gw = clamp(this.gw + (this.moving ? dt / 0.24 : -dt / 0.38), 0, 1); const gw = this.gw * this.gw * (3 - 2 * this.gw);
     if (this.moving) { let rate = v / this.stride; if (!this.cheap) for (const s of SIDES) { const f = this.feet[s]; if (!f.swing) { const b = -((f.x - o.x) * this.vx + (f.z - o.z) * this.vz) / v - this.stride * d * 0.70; rate *= 1 + 0.9 * clamp(b / 0.18, 0, 1); } } this.phase = fract(this.phase + rate * dt); }
     // ---- base pose
-    Q.fill(0); C.fill(0); this.idleClock += dt; const idle = this.anims.get('idle');
+    Q.fill(0); C.fill(0); this.idleClock += dt; const idle = this.cl('idle');
     if (gw < 1) { idle.add(this.idleClock, 1 - gw, Q, C); this.variation(dt, gw); }
-    if (gw > 0) { let t = 0; for (const [, w] of this.W) t += w; for (const [n, w] of this.W) this.anims.get(n).add(this.phase, w / t * gw, Q, C); }
+    if (gw > 0) { let t = 0; for (const [, w] of this.W) t += w; for (const [n, w] of this.W) this.cl(n).add(this.phase, w / t * gw, Q, C); }
     normalise(Q, nb);
     // ---- airborne and full body actions
     this.air = clamp(this.air + (this.grounded ? -dt / 0.16 : dt / 0.18), 0, 1); let ground = 1 - this.air; if (this.air > 0) this.layer(this.anims.get('air'), this.time, this.air, 0);
@@ -212,7 +215,7 @@ export class CharacterRig implements ICharacterRig {
       const f = this.feet[s], m = s === 'l' ? 1 : -1, oi = s === 'l' ? 3 : 10; let pitch = 0, lift = 0, toe = 0;
       if (this.gw > 0 && tw > 0) {
         const ph = fract(this.phase - (s === 'l' ? 0 : 0.5)), FC = this.FC, FD = this.FD; FC.fill(0); FD.fill(0);
-        for (const [n, w] of this.W) { const c = this.anims.get(n), dc = c.info.duty, q = ph < d ? ph * dc / d : dc + (ph - d) * (1 - dc) / (1 - d); c.chan(q + (s === 'l' ? 0 : 0.5), w / tw, FC); c.chan(s === 'l' ? 0.004 : 0.504, w / tw, FD); }
+        for (const [n, w] of this.W) { const c = this.cl(n), dc = c.info.duty, q = ph < d ? ph * dc / d : dc + (ph - d) * (1 - dc) / (1 - d); c.chan(q + (s === 'l' ? 0 : 0.5), w / tw, FC); c.chan(s === 'l' ? 0.004 : 0.504, w / tw, FD); }
         const rs = this.stride / this.sclip, soft = clamp(0.25 + 0.75 * rs, 0, 1); pitch = FC[oi + 3] * soft; lift = FC[oi + 4] * k * soft; toe = FC[oi + 5] * soft;
         if (this.moving) {
           if (ph < d) {
@@ -251,6 +254,7 @@ export class CharacterRig implements ICharacterRig {
   private stand(s: Side, m: number, lead = 0) { const o = this.object.position, h = this.heading + lead, x = m * 0.095 * this.k, z = m * 0.012 + 0.008, c = Math.cos(h), n = Math.sin(h); this.sg[0] = o.x + c * x + n * z; this.sg[1] = o.z - n * x + c * z; this.sg[2] = h + m * 0.12; return this.sg.slice() as [number, number, number]; }
   /** Landing point with ground height; on stairs the print slides a little so that the sole rests on one tread. */
   private aim(f: Foot, x: number, z: number, yaw: number, y: number, v: number, t: number) {
+    if (t > 0.8 && f.w > 0) return; // the last moment of a step no longer picks another tread
     const s = Math.sin(yaw), c = Math.cos(yaw); let best = 0; const first = this.ground(x, z, yaw, y);
     if (this.phys && this.gn[1] > 0.99) {
       // candidates along the foot: same height under heel and ball, no riser in front of the toes
@@ -263,7 +267,7 @@ export class CharacterRig implements ICharacterRig {
   /** Moves the print towards the landing point so that it arrives exactly at t = 1, whatever the target did meanwhile. */
   private advance(f: Foot, t: number) {
     const w = t >= 1 ? 1 : t - 0.86 * Math.sin(2 * Math.PI * t) / (2 * Math.PI), a = f.w >= 1 ? 1 : clamp((w - f.w) / (1 - f.w), 0, 1); f.w = w; f.x += (f.tx - f.x) * a; f.z += (f.tz - f.z) * a; f.yaw += wrap(f.tyaw - f.yaw) * a; f.nx += (f.tnx - f.nx) * a; f.ny += (f.tny - f.ny) * a; f.nz += (f.tnz - f.nz) * a;
-    const up = f.ty > f.y0, wy = up ? sstep(0, 0.50, t) : sstep(0.42, 1, t), b = f.wy >= 1 ? 1 : clamp((wy - f.wy) / (1 - f.wy), 0, 1); f.wy = wy; f.y += (f.ty - f.y) * b;
+    const up = f.ty > f.y0, wy = up ? sstep(0, 0.50, t) : sstep(0.50, 1, t), b = f.wy >= 1 ? 1 : clamp((wy - f.wy) / (1 - f.wy), 0, 1); f.wy = wy; f.y += (f.ty - f.y) * b;
   }
 
   // ------------------------------------------------------------------------------------------------ body, IK, output

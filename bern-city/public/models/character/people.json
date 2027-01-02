@@ -1,83 +1,137 @@
 [
  {
-  "id": "npc_m1",
-  "sex": "m",
-  "age": 46,
-  "height": 1.827,
-  "tris": 15620,
-  "lodTris": 3149,
-  "bytes": 1296928
- },
- {
-  "id": "npc_m2",
-  "sex": "m",
-  "age": 73,
-  "height": 1.735,
-  "tris": 14994,
-  "lodTris": 3122,
-  "bytes": 1275048
- },
- {
-  "id": "npc_m3",
-  "sex": "m",
-  "age": 24,
-  "height": 1.869,
-  "tris": 12892,
-  "lodTris": 3780,
-  "bytes": 1096036
- },
- {
-  "id": "npc_m4",
-  "sex": "m",
-  "age": 34,
-  "height": 1.767,
-  "tris": 15696,
-  "lodTris": 3212,
-  "bytes": 1308432
- },
- {
   "id": "npc_w1",
   "sex": "f",
+  "age": 29,
+  "height": 1.745,
+  "tris": 8732,
+  "lodTris": 2187,
+  "bytes": 1415264
+ },
+ {
+  "id": "npc_m1",
+  "sex": "m",
   "age": 27,
-  "height": 1.707,
-  "tris": 18304,
-  "lodTris": 3608,
-  "bytes": 1408464
+  "height": 1.824,
+  "tris": 7312,
+  "lodTris": 2224,
+  "bytes": 1352692
  },
  {
   "id": "npc_w2",
   "sex": "f",
-  "age": 52,
-  "height": 1.667,
-  "tris": 16718,
-  "lodTris": 3630,
-  "bytes": 1284904
+  "age": 41,
+  "height": 1.738,
+  "tris": 8288,
+  "lodTris": 2425,
+  "bytes": 1594060
+ },
+ {
+  "id": "npc_m2",
+  "sex": "m",
+  "age": 66,
+  "height": 1.809,
+  "tris": 7200,
+  "lodTris": 1724,
+  "bytes": 1683772
  },
  {
   "id": "npc_w3",
   "sex": "f",
-  "age": 71,
-  "height": 1.629,
-  "tris": 17056,
-  "lodTris": 3580,
-  "bytes": 1359572
+  "age": 31,
+  "height": 1.725,
+  "tris": 8308,
+  "lodTris": 2095,
+  "bytes": 1477292
+ },
+ {
+  "id": "npc_m3",
+  "sex": "m",
+  "age": 55,
+  "height": 1.814,
+  "tris": 7836,
+  "lodTris": 1899,
+  "bytes": 1696324
  },
  {
   "id": "npc_w4",
   "sex": "f",
+  "age": 45,
+  "height": 1.738,
+  "tris": 9032,
+  "lodTris": 2047,
+  "bytes": 1478096
+ },
+ {
+  "id": "npc_m4",
+  "sex": "m",
+  "age": 30,
+  "height": 1.808,
+  "tris": 6722,
+  "lodTris": 1520,
+  "bytes": 933936
+ },
+ {
+  "id": "npc_w5",
+  "sex": "f",
+  "age": 58,
+  "height": 1.746,
+  "tris": 8724,
+  "lodTris": 2321,
+  "bytes": 1658164
+ },
+ {
+  "id": "npc_m5",
+  "sex": "m",
+  "age": 48,
+  "height": 1.798,
+  "tris": 6842,
+  "lodTris": 1519,
+  "bytes": 895148
+ },
+ {
+  "id": "npc_w6",
+  "sex": "f",
+  "age": 35,
+  "height": 1.741,
+  "tris": 9832,
+  "lodTris": 2402,
+  "bytes": 1522456
+ },
+ {
+  "id": "npc_m6",
+  "sex": "m",
+  "age": 24,
+  "height": 1.81,
+  "tris": 7064,
+  "lodTris": 1519,
+  "bytes": 869084
+ },
+ {
+  "id": "npc_m7",
+  "sex": "m",
   "age": 36,
-  "height": 1.737,
-  "tris": 14044,
-  "lodTris": 3480,
-  "bytes": 1211036
+  "height": 1.813,
+  "tris": 7084,
+  "lodTris": 1519,
+  "bytes": 970960
+ },
+ {
+  "id": "npc_m8",
+  "sex": "m",
+  "age": 33,
+  "height": 1.806,
+  "tris": 7120,
+  "lodTris": 1520,
+  "bytes": 888300
  },
  {
   "id": "player",
   "sex": "m",
   "age": 31,
-  "height": 1.777,
-  "tris": 45284,
-  "lodTris": 4115,
-  "bytes": 5694684
+  "height": 1.822,
+  "tris": 7588,
+  "lodTris": 2735,
+  "bytes": 5344844
  }
 ]

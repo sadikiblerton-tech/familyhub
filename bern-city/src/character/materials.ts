@@ -15,12 +15,21 @@ const SKIN = /* glsl */`
   reflectedLight.directDiffuse *= mix(vec3(1.18, 0.96, 0.88), vec3(1.0), smoothstep(0.02, 0.55, e));
 }`;
 
+/** Strands of hair are a few large triangles; lit by their own normals they look like folded paper. They take most of the roundness of the skull. */
+function roundHair(g: THREE.BufferGeometry) {
+  if (g.userData.round) return; g.userData.round = true; const p = g.attributes.position, n = g.attributes.normal, v = new THREE.Vector3(), c = new THREE.Vector3(), q = new THREE.Vector3(), out = new Int8Array(p.count * 4); g.computeBoundingBox(); g.boundingBox!.getCenter(c); c.y -= (g.boundingBox!.max.y - g.boundingBox!.min.y) * 0.35;
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).sub(c).normalize().multiplyScalar(0.85).add(q.fromBufferAttribute(n, i).multiplyScalar(0.15)).normalize(); out[i * 4] = v.x * 127; out[i * 4 + 1] = v.y * 127; out[i * 4 + 2] = v.z * 127; }
+  g.setAttribute('normal', new THREE.BufferAttribute(out, 4, true));
+}
 export function finishMaterials(root: THREE.Object3D, ctx?: GameContext) {
   const seen = new Set<THREE.Material>();
   root.traverse((o) => {
-    const mesh = o as THREE.Mesh; if (!mesh.isMesh) return; const m = mesh.material as THREE.MeshStandardMaterial; if (seen.has(m)) return; seen.add(m);
+    const mesh = o as THREE.Mesh; if (!mesh.isMesh) return; const m = mesh.material as THREE.MeshStandardMaterial; if (m.name === 'hair2') roundHair(mesh.geometry); if (seen.has(m)) return; seen.add(m);
     const patch = (key: string, f: (s: string) => string) => { const prev = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { prev?.call(m, sh, r); sh.fragmentShader = f(sh.fragmentShader); }; m.customProgramCacheKey = () => key; };
     if (m.name === 'cloth') { patch('bern-cloth', (s) => s.replace('#include <alphatest_fragment>', CLOTH + '\n#include <alphatest_fragment>')); m.normalScale.setScalar(1); m.side = THREE.DoubleSide; m.shadowSide = THREE.DoubleSide; ctx?.env.registerWet(m); }
+    else if (m.name === 'body') { m.side = THREE.DoubleSide; m.shadowSide = THREE.DoubleSide; ctx?.env.registerWet(m); }
+    else if (m.name === 'eyeball') { m.envMapIntensity = 0.6; m.color.setScalar(0.84); }
+    else if (m.name === 'hair2') { m.transparent = false; m.alphaTest = 0.35; m.alphaToCoverage = true; m.side = THREE.DoubleSide; m.envMapIntensity = 0.35; m.roughness = 0.85; m.metalness = 0; patch('bern-hair2', (s) => s.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))); }
     else if (m.name === 'skin') { patch('bern-skin', (s) => s.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + SKIN)); m.envMapIntensity = 0.9; }
     else if (m.name === 'hair') { m.transparent = false; m.alphaToCoverage = true; m.side = THREE.DoubleSide; m.envMapIntensity = 0.6; m.roughness = 0.72; m.metalness = 0; m.color.setRGB(1.3, 1.36, 1.42);
       // cards carry the normals of the skull: seen from behind they must not flip, or half of the hair turns black

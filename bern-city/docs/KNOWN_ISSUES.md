@@ -8,7 +8,7 @@ Stand 2.1.2027: Hauptfassung (Ein- und Aussteigen, Figuren, Fahrzeuge, Handy, Na
 - Ortstypische Einzelheiten fehlen; Fassadenteilung, Farben, Beschriftungen und Möblierung sind typisch, nicht abgenommen.
 
 ## Leistung
-- Gesamter Download 65.5 MB, also über dem Ziel von 60 MB. Bis zum Start 44.8 MB, der Rest kommt im Hintergrund.
+- Gesamter Download rund 73 MB, also über dem Ziel von 60 MB. Bis zum Start rund 44 MB, der Rest kommt im Hintergrund; die 14 Passanten machen 18 MB aus.
 - Kollisionsnetze der Kacheln entstehen jetzt in kleinen Stücken (`groundColliders`). Mit fünffach gebremster CPU dauert der längste Halt noch 25 bis 50 ms statt 100 bis 148 ms. Auf einem iPhone nicht gemessen.
 - Nahe an der Grenze: Flur und Treppenhaus. In der letzten Messung aus der Sicht der Figur 1.36 Mio. Dreiecke und 327 Aufrufe im Flur; direkt nach einem Sprung mit einer frei gesetzten Testkamera an der Wohnungstür einmal 1.53 Mio., also über 1.5. Im Spiel selbst wurde das nicht gesehen, ist aber nicht für jede Blickrichtung ausgeschlossen. Mehr Einrichtung passt dort nicht ohne Gegenmassnahme.
 - JavaScript-Speicher 430 bis 485 MB, für ein iPhone viel.
@@ -40,7 +40,7 @@ Stand 2.1.2027: Hauptfassung (Ein- und Aussteigen, Figuren, Fahrzeuge, Handy, Na
 - Im Untergeschoss liegt unter einer Türe ein zu heller Streifen am Boden (falsch gebackenes Licht).
 - Regen: Nasser Belag spiegelt auf dem Telefon nur den Himmel, Pfützen wirken flach grau.
 - Nachts sind Rasen und Unterseiten von Vordächern ohne Laterne sehr dunkel.
-- Figur aus der Nähe: steife Haltung, zusammengedrückte Finger, Mund leicht schief. Nicht behoben.
+- Figuren sind seit dem 2.1.2027 Microsoft-Rocketbox-Figuren mit aufgenommenem Gang. Offen: nur 14 verschiedene Passanten, Haare aus wenigen flachen Strähnen, Mimik klein, Stoff bewegt sich nicht.
 - Am Rand der Motorhaube und am Rücklicht flimmern aus der Nähe einzelne Bildpunkte.
 - Der blühende Strauch beim Wasserspiel aus der Telefonfassung fehlt; dort wachsen jetzt Schwertlilien wie auf dem Foto.
 - Dächer der Reihenhäuser sind graubraun. Das ist der Wert aus dem Luftbild, nicht das Ziegelrot der früheren Fassung.
@@ -53,7 +53,7 @@ Stand 2.1.2027: Hauptfassung (Ein- und Aussteigen, Figuren, Fahrzeuge, Handy, Na
 - Die Spiegel in Lift, Bad und Auto zeigen auf der Stufe «Leistung» (Telefon) kein Spiegelbild, sondern Metall. Echte Spiegelbilder gibt es ab «Ausgewogen».
 - Lichtlecks an den Balkonbändern am Abend: gemeldet, in den neuen Abendbildern nicht gesehen, aber nicht gezielt behoben.
 - Ladenfronten: Hinter dem Glas sind Regale und Theke nur als flaches Bild gemalt, Waren und Beschriftung sind erfunden.
-- Figuren: Haare der Spielfigur haben jetzt Volumen, sind aus der Nähe aber weiter als Büschel erkennbar; bei Passanten sind es Streifen. Jackenkragen stehen etwas ab, Brauen und Augenpartie wirken streng.
+- Kleiderschrank: gefärbt werden Jacke, Hose und Schuhe; der Schnitt bleibt bei allen Kleidern gleich.
 - Bäume: aus nächster Nähe (unter 2 m) sind die Blätter als Flächen erkennbar; kahle Bäume im Winter haben wenig feine Zweige. Das Überblenden der Stufen wurde nur im Code geändert, nicht in Bewegung angesehen.
 - Nacht: unbeleuchtete Fenster mit Vorhang bleiben hellgrau, Lichtkegel der Laternen sind klein. Auf Gras gibt es bei Regen keine Pfützen.
 - Auto: Fugen sind leicht gewellt. Das schwarze Stück an der A-Säule im Cockpit ist entfernt.
